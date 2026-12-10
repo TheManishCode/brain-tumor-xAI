@@ -15,7 +15,7 @@ import base64
 import logging
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import cv2  # type: ignore[import-unresolved]
 import numpy as np
@@ -74,7 +74,7 @@ def _allow_numpy_metadata() -> None:
     torch.serialization.add_safe_globals(list(allowed))
 
 
-def load_checkpoint(path: Path, device: torch.device) -> Dict[str, Any]:
+def load_checkpoint(path: Path, device: torch.device) -> dict[str, Any]:
     """Load a checkpoint without executing code from it.
 
     ``torch.load(weights_only=False)`` runs whatever pickle payload the file
@@ -215,8 +215,8 @@ class TumorClassifier:
     def __init__(self, models_dir: str = "models") -> None:
         self.models_dir = Path(models_dir)
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.models: Dict[str, nn.Module] = {}
-        self.load_errors: Dict[str, str] = {}
+        self.models: dict[str, nn.Module] = {}
+        self.load_errors: dict[str, str] = {}
         self.preprocessor = ImagePreprocessor()
 
         # Standard transform
@@ -237,7 +237,7 @@ class TumorClassifier:
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
-    def _create_tta_transforms(self) -> List[transforms.Compose]:
+    def _create_tta_transforms(self) -> list[transforms.Compose]:
         """Views of the same scan that a scanner could plausibly have produced.
 
         An axial MRI has a fixed anatomical orientation, so test-time views are
@@ -322,7 +322,7 @@ class TumorClassifier:
         return len(self.models) > 0
 
     @torch.no_grad()
-    def predict(self, image: Image.Image, use_tta: bool = True) -> Dict[str, Any]:
+    def predict(self, image: Image.Image, use_tta: bool = True) -> dict[str, Any]:
         """
         Classify an MRI image.
 
@@ -339,7 +339,7 @@ class TumorClassifier:
 
         processed_image = self.preprocessor.preprocess(image)
 
-        model_predictions: Dict[str, np.ndarray] = {}
+        model_predictions: dict[str, np.ndarray] = {}
 
         for arch_name, model in self.models.items():
             predictions = []
@@ -392,7 +392,7 @@ class TumorClassifier:
             },
         }
 
-    def generate_gradcam(self, image: Image.Image) -> Optional[str]:
+    def generate_gradcam(self, image: Image.Image) -> str | None:
         """
         Generate Grad-CAM visualisation for the primary model.
 
@@ -464,7 +464,7 @@ class TumorClassifier:
         return base64.b64encode(buffer.getvalue()).decode()
 
     # ------------------------------------------------------------------
-    def status(self) -> Dict[str, Any]:
+    def status(self) -> dict[str, Any]:
         """Report what loaded, for health checks and startup logs."""
         return {
             "ready": self.is_ready,

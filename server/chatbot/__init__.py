@@ -7,7 +7,7 @@ Primary:  ``AgenticChatbot`` — sentence-transformer embeddings + FAISS + tool 
 Fallback: ``AIChatbot``      — multi-LLM with web/PubMed search
 """
 
-from .agent import create_chatbot, AgenticChatbot
+from .agent import AgenticChatbot, create_chatbot
 from .fallback import AIChatbot, ChatResponse, Source
 from .llm_client import (
     call_gemini,

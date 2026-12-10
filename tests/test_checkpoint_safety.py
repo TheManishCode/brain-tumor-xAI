@@ -51,8 +51,13 @@ def test_pickle_payload_is_refused_not_executed(tmp_path):
     assert not marker.exists(), "checkpoint payload was executed"
 
 
+def _weights_present() -> bool:
+    path = Path("models/best_resnet50.pth")
+    return path.exists() and path.stat().st_size > 1_000_000
+
+
 @pytest.mark.skipif(
-    not Path("models/best_resnet50.pth").exists(),
+    not _weights_present(),
     reason="checkpoints not fetched; run git lfs pull",
 )
 def test_shipped_checkpoint_loads_weights_only():

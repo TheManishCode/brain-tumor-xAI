@@ -11,21 +11,21 @@ A clean, efficient RAG system with:
 Author: Senior Data Scientist
 """
 
-import json
 import hashlib
+import importlib.util
+import json
 import logging
 import os
 import re
-import time
 import ssl
-import urllib.request
+import time
 import urllib.error
-import numpy as np
-from pathlib import Path
-from typing import List, Dict, Any, Optional, Tuple, Generator
+import urllib.request
 from dataclasses import dataclass, field
-from datetime import datetime
-from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+import numpy as np
 
 logger = logging.getLogger(__name__)
 
@@ -55,24 +55,24 @@ class EmbeddingEngine:
     Local embedding engine using sentence-transformers.
     Falls back to TF-IDF if sentence-transformers unavailable.
     """
-    
+
     _instance = None
     _initialized = False
-    
+
     def __new__(cls):
         if cls._instance is None:
             cls._instance = super().__new__(cls)
         return cls._instance
-    
+
     def __init__(self):
         if EmbeddingEngine._initialized:
             return
-        
+
         self.model = None
         self.use_tfidf = False
         self.tfidf_vocab = {}
         self.tfidf_idf = {}
-        
+
         try:
             from sentence_transformers import SentenceTransformer
             self.model = SentenceTransformer(CONFIG.embedding_model)
@@ -83,42 +83,42 @@ class EmbeddingEngine:
         except Exception as e:
             logger.warning(f"Failed to load embedding model: {e}, using TF-IDF")
             self.use_tfidf = True
-        
+
         EmbeddingEngine._initialized = True
-    
-    def embed(self, texts: List[str]) -> np.ndarray:
+
+    def embed(self, texts: list[str]) -> np.ndarray:
         """Embed a list of texts."""
         if not texts:
             return np.array([])
-        
+
         if self.model is not None:
             return self.model.encode(texts, convert_to_numpy=True, show_progress_bar=False)
         else:
             return self._tfidf_embed(texts)
-    
+
     def embed_query(self, query: str) -> np.ndarray:
         """Embed a single query."""
         return self.embed([query])[0]
-    
-    def _tfidf_embed(self, texts: List[str]) -> np.ndarray:
+
+    def _tfidf_embed(self, texts: list[str]) -> np.ndarray:
         """TF-IDF fallback embedding."""
         # Build vocabulary if needed
         if not self.tfidf_vocab:
             self._build_tfidf_vocab(texts)
-        
+
         vectors = []
         for text in texts:
             vec = self._text_to_tfidf(text)
             vectors.append(vec)
         return np.array(vectors)
-    
-    def _tokenize(self, text: str) -> List[str]:
+
+    def _tokenize(self, text: str) -> list[str]:
         """Simple tokenization."""
         text = text.lower()
         text = re.sub(r'[^\w\s]', ' ', text)
         return [w for w in text.split() if len(w) > 2]
-    
-    def _build_tfidf_vocab(self, texts: List[str]):
+
+    def _build_tfidf_vocab(self, texts: list[str]):
         """Build TF-IDF vocabulary."""
         doc_freq = {}
         for text in texts:
@@ -127,25 +127,25 @@ class EmbeddingEngine:
                 doc_freq[t] = doc_freq.get(t, 0) + 1
                 if t not in self.tfidf_vocab:
                     self.tfidf_vocab[t] = len(self.tfidf_vocab)
-        
+
         n = len(texts) + 1
         for term, freq in doc_freq.items():
             self.tfidf_idf[term] = np.log(n / (freq + 1)) + 1
-    
+
     def _text_to_tfidf(self, text: str) -> np.ndarray:
         """Convert text to TF-IDF vector."""
         tokens = self._tokenize(text)
         tf = {}
         for t in tokens:
             tf[t] = tf.get(t, 0) + 1
-        
+
         vec = np.zeros(max(len(self.tfidf_vocab), CONFIG.embedding_dim))
         for t, freq in tf.items():
             if t in self.tfidf_vocab:
                 idx = self.tfidf_vocab[t]
                 if idx < len(vec):
                     vec[idx] = freq * self.tfidf_idf.get(t, 1)
-        
+
         norm = np.linalg.norm(vec)
         if norm > 0:
             vec = vec / norm
@@ -162,7 +162,7 @@ class Document:
     content: str
     title: str
     source: str
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class VectorStore:
@@ -170,39 +170,38 @@ class VectorStore:
     Simple in-memory vector store with cosine similarity.
     Uses FAISS if available for speed.
     """
-    
+
     def __init__(self):
-        self.documents: List[Document] = []
-        self.embeddings: Optional[np.ndarray] = None
+        self.documents: list[Document] = []
+        self.embeddings: np.ndarray | None = None
         self.index = None
         self.use_faiss = False
-        
-        try:
-            import faiss
-            self.use_faiss = True
+
+        self.use_faiss = importlib.util.find_spec("faiss") is not None
+        if self.use_faiss:
             logger.info("FAISS available for vector search")
-        except ImportError:
+        else:
             logger.info("FAISS not available, using numpy cosine similarity")
-    
-    def add_documents(self, documents: List[Document], embeddings: np.ndarray):
+
+    def add_documents(self, documents: list[Document], embeddings: np.ndarray):
         """Add documents with their embeddings."""
         self.documents = documents
         self.embeddings = embeddings.astype(np.float32)
-        
+
         if self.use_faiss and len(embeddings) > 0:
             import faiss
             # Normalize for cosine similarity
             faiss.normalize_L2(self.embeddings)
             self.index = faiss.IndexFlatIP(embeddings.shape[1])
             self.index.add(self.embeddings)
-    
-    def search(self, query_embedding: np.ndarray, top_k: int = 5) -> List[Tuple[Document, float]]:
+
+    def search(self, query_embedding: np.ndarray, top_k: int = 5) -> list[tuple[Document, float]]:
         """Search for similar documents."""
         if len(self.documents) == 0 or self.embeddings is None:
             return []
-        
+
         query_vec = query_embedding.astype(np.float32).reshape(1, -1)
-        
+
         if self.use_faiss and self.index is not None:
             import faiss
             faiss.normalize_L2(query_vec)
@@ -216,7 +215,7 @@ class VectorStore:
             scores = np.dot(norm_e, norm_q.T).flatten()
             top_indices = np.argsort(scores)[::-1][:top_k]
             results = [(self.documents[i], float(scores[i])) for i in top_indices]
-        
+
         return results
 
 
@@ -225,23 +224,23 @@ class VectorStore:
 # =============================================================================
 class DocumentChunker:
     """Intelligent document chunking for medical knowledge base."""
-    
+
     def __init__(self, chunk_size: int = 512, overlap: int = 64):
         self.chunk_size = chunk_size
         self.overlap = overlap
-    
-    def chunk_knowledge_base(self, kb: Dict) -> List[Document]:
+
+    def chunk_knowledge_base(self, kb: dict) -> list[Document]:
         """Chunk the knowledge base into retrievable documents."""
         documents = []
         self._process_dict(kb, documents, "")
         return documents
-    
-    def _process_dict(self, data: Dict, documents: List[Document], path: str):
+
+    def _process_dict(self, data: dict, documents: list[Document], path: str):
         """Recursively process dictionary."""
         for key, value in data.items():
             current_path = f"{path}.{key}" if path else key
             title = key.replace('_', ' ').title()
-            
+
             if isinstance(value, dict):
                 # Create a document from this node
                 content = self._dict_to_text(value, title)
@@ -254,10 +253,10 @@ class DocumentChunker:
                         metadata={'type': 'knowledge', 'path': current_path}
                     )
                     documents.append(doc)
-                
+
                 # Recurse into nested dicts
                 self._process_dict(value, documents, current_path)
-            
+
             elif isinstance(value, list):
                 # Create document from list
                 content = self._list_to_text(value, title)
@@ -270,7 +269,7 @@ class DocumentChunker:
                         metadata={'type': 'list', 'path': current_path}
                     )
                     documents.append(doc)
-            
+
             elif isinstance(value, str) and len(value) > 100:
                 # Large text values get their own document
                 doc = Document(
@@ -281,14 +280,14 @@ class DocumentChunker:
                     metadata={'type': 'text', 'path': current_path}
                 )
                 documents.append(doc)
-    
-    def _dict_to_text(self, data: Dict, title: str) -> str:
+
+    def _dict_to_text(self, data: dict, title: str) -> str:
         """Convert a dictionary to readable text."""
         parts = [f"# {title}\n"]
-        
+
         for key, value in data.items():
             label = key.replace('_', ' ').title()
-            
+
             if isinstance(value, str):
                 parts.append(f"{label}: {value}")
             elif isinstance(value, list):
@@ -304,10 +303,10 @@ class DocumentChunker:
                 nested = ", ".join(f"{k}: {v}" for k, v in value.items() if isinstance(v, str))
                 if nested:
                     parts.append(f"{label}: {nested}")
-        
+
         return "\n".join(parts)
-    
-    def _list_to_text(self, data: List, title: str) -> str:
+
+    def _list_to_text(self, data: list, title: str) -> str:
         """Convert a list to readable text."""
         parts = [f"# {title}\n"]
         for item in data[:15]:
@@ -326,50 +325,50 @@ class HybridRetriever:
     """
     Hybrid retriever combining semantic search with keyword matching.
     """
-    
-    def __init__(self, knowledge_base_path: Optional[str] = None):
+
+    def __init__(self, knowledge_base_path: str | None = None):
         self.embedder = EmbeddingEngine()
         self.vector_store = VectorStore()
         self.chunker = DocumentChunker()
-        self.documents: List[Document] = []
-        self.kb_data: Dict = {}
-        
+        self.documents: list[Document] = []
+        self.kb_data: dict = {}
+
         if knowledge_base_path:
             self.load_knowledge_base(knowledge_base_path)
-    
+
     def load_knowledge_base(self, path: str):
         """Load and index the knowledge base."""
         try:
-            with open(path, 'r', encoding='utf-8') as f:
+            with open(path, encoding='utf-8') as f:
                 self.kb_data = json.load(f)
-            
+
             # Chunk documents
             self.documents = self.chunker.chunk_knowledge_base(self.kb_data)
             logger.info(f"Chunked knowledge base into {len(self.documents)} documents")
-            
+
             # Generate embeddings
             if self.documents:
                 texts = [doc.content for doc in self.documents]
                 embeddings = self.embedder.embed(texts)
                 self.vector_store.add_documents(self.documents, embeddings)
                 logger.info("Indexed documents in vector store")
-        
+
         except Exception as e:
             logger.error(f"Failed to load knowledge base: {e}")
-    
-    def retrieve(self, query: str, top_k: int = 5) -> List[Tuple[Document, float]]:
+
+    def retrieve(self, query: str, top_k: int = 5) -> list[tuple[Document, float]]:
         """Retrieve relevant documents for a query."""
         if not self.documents:
             return []
-        
+
         # Semantic search
         query_emb = self.embedder.embed_query(query)
         semantic_results = self.vector_store.search(query_emb, top_k * 2)
-        
+
         # Keyword boost
         query_lower = query.lower()
         query_terms = set(query_lower.split())
-        
+
         boosted_results = []
         for doc, score in semantic_results:
             # Boost score if query terms appear in title or content
@@ -382,7 +381,7 @@ class HybridRetriever:
                     elif term in doc_lower:
                         boost += 0.05
             boosted_results.append((doc, min(score + boost, 1.0)))
-        
+
         # Sort by boosted score and return top_k
         boosted_results.sort(key=lambda x: x[1], reverse=True)
         return boosted_results[:top_k]
@@ -397,43 +396,43 @@ class ToolResult:
     tool: str
     success: bool
     content: str
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class AgentTools:
     """Tools available to the agent."""
-    
+
     def __init__(self, retriever: HybridRetriever):
         self.retriever = retriever
         self._ssl_ctx = ssl.create_default_context()
         self._ssl_ctx.check_hostname = False
         self._ssl_ctx.verify_mode = ssl.CERT_NONE
-    
+
     def search_knowledge_base(self, query: str) -> ToolResult:
         """Search the medical knowledge base."""
         results = self.retriever.retrieve(query, top_k=3)
-        
+
         if not results:
             return ToolResult(
                 tool="knowledge_base",
                 success=False,
                 content="No relevant information found in the knowledge base."
             )
-        
+
         content_parts = []
         sources = []
         for doc, score in results:
             content_parts.append(f"[{doc.title}] (relevance: {score:.2f})\n{doc.content[:600]}")
             sources.append({"title": doc.title, "source": doc.source, "score": score})
-        
+
         return ToolResult(
             tool="knowledge_base",
             success=True,
             content="\n\n---\n\n".join(content_parts),
             metadata={"sources": sources, "num_results": len(results)}
         )
-    
-    def analyze_context(self, analysis: Dict) -> ToolResult:
+
+    def analyze_context(self, analysis: dict) -> ToolResult:
         """Analyze the current scan analysis context."""
         if not analysis:
             return ToolResult(
@@ -441,7 +440,7 @@ class AgentTools:
                 success=False,
                 content="No analysis context available."
             )
-        
+
         try:
             prediction = analysis.get('prediction', {})
             tumor_class = prediction.get('class', 'unknown')
@@ -450,7 +449,7 @@ class AgentTools:
             severity = prediction.get('severity', 'unknown')
             description = prediction.get('description', '')
             recommendations = prediction.get('recommendations', [])
-            
+
             content = f"""Current Analysis Results:
 - Predicted Class: {display_name}
 - Confidence: {confidence:.1%}
@@ -459,7 +458,7 @@ class AgentTools:
 
 Recommendations:
 {chr(10).join('- ' + r for r in recommendations[:5])}"""
-            
+
             return ToolResult(
                 tool="analysis_context",
                 success=True,
@@ -472,15 +471,15 @@ Recommendations:
                 success=False,
                 content=f"Error parsing analysis: {e}"
             )
-    
+
     def get_tumor_info(self, tumor_type: str) -> ToolResult:
         """Get detailed information about a specific tumor type."""
         kb = self.retriever.kb_data
-        
+
         # Map common names to knowledge base keys
         type_map = {
             'glioma': 'glioma',
-            'meningioma': 'meningioma', 
+            'meningioma': 'meningioma',
             'pituitary': 'pituitary',
             'pituitary tumor': 'pituitary',
             'pituitary adenoma': 'pituitary',
@@ -488,9 +487,9 @@ Recommendations:
             'notumor': 'notumor',
             'normal': 'notumor'
         }
-        
+
         key = type_map.get(tumor_type.lower(), tumor_type.lower())
-        
+
         if 'brain_tumors' in kb and key in kb['brain_tumors']:
             data = kb['brain_tumors'][key]
             content = self._format_tumor_info(data, tumor_type)
@@ -500,14 +499,14 @@ Recommendations:
                 content=content,
                 metadata={"tumor_type": key}
             )
-        
+
         # Fall back to semantic search
         return self.search_knowledge_base(f"{tumor_type} brain tumor information")
-    
-    def _format_tumor_info(self, data: Dict, name: str) -> str:
+
+    def _format_tumor_info(self, data: dict, name: str) -> str:
         """Format tumor information nicely."""
         parts = [f"# {name.title()}\n"]
-        
+
         if 'overview' in data:
             if isinstance(data['overview'], str):
                 parts.append(data['overview'])
@@ -515,7 +514,7 @@ Recommendations:
                 for k, v in data['overview'].items():
                     if isinstance(v, str):
                         parts.append(f"**{k.replace('_', ' ').title()}**: {v}")
-        
+
         for key in ['symptoms', 'diagnosis', 'treatment', 'prognosis']:
             if key in data:
                 parts.append(f"\n## {key.title()}")
@@ -532,7 +531,7 @@ Recommendations:
                             parts.append(f"**{k.replace('_', ' ').title()}**: {v}")
                 elif isinstance(value, str):
                     parts.append(value)
-        
+
         return "\n".join(parts)
 
 
@@ -549,46 +548,46 @@ class LLMClient:
         self._ssl_ctx.verify_mode = ssl.CERT_NONE
 
         # Build provider list for introspection
-        self.providers: List[str] = []
+        self.providers: list[str] = []
         if os.environ.get('GEMINI_API_KEY'):
             self.providers.append('gemini')
         if os.environ.get('GROQ_API_KEY'):
             self.providers.append('groq')
         self.providers.append('local')
-    
+
     def _load_env(self):
         """Load environment variables."""
         env_path = Path(__file__).parent.parent.parent / '.env'
         if env_path.exists():
-            with open(env_path, 'r') as f:
+            with open(env_path) as f:
                 for line in f:
                     line = line.strip()
                     if line and not line.startswith('#') and '=' in line:
                         k, v = line.split('=', 1)
                         os.environ.setdefault(k.strip(), v.strip())
-    
-    def generate(self, prompt: str, system: str = "", temperature: float = 0.7) -> Tuple[str, str]:
+
+    def generate(self, prompt: str, system: str = "", temperature: float = 0.7) -> tuple[str, str]:
         """
         Generate a response. Returns (response, model_used).
         Tries Gemini first, then falls back to local.
         """
         gemini_key = os.environ.get('GEMINI_API_KEY', '')
-        
+
         if gemini_key:
             try:
                 return self._call_gemini(prompt, system, temperature), "gemini-2.0-flash"
             except Exception as e:
                 logger.warning(f"Gemini failed: {e}, falling back to local")
-        
+
         return self._generate_local(prompt, system), "local"
-    
+
     def _call_gemini(self, prompt: str, system: str, temperature: float) -> str:
         """Call Gemini API."""
         api_key = os.environ['GEMINI_API_KEY']
         url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}"
-        
+
         full_prompt = f"{system}\n\n{prompt}" if system else prompt
-        
+
         payload = json.dumps({
             "contents": [{"parts": [{"text": full_prompt}]}],
             "generationConfig": {
@@ -596,22 +595,22 @@ class LLMClient:
                 "maxOutputTokens": CONFIG.max_tokens
             }
         }).encode()
-        
+
         req = urllib.request.Request(
             url,
             data=payload,
             headers={'Content-Type': 'application/json'}
         )
-        
+
         with urllib.request.urlopen(req, timeout=20, context=self._ssl_ctx) as resp:
             data = json.loads(resp.read().decode())
-        
+
         return data['candidates'][0]['content']['parts'][0]['text']
-    
+
     def _generate_local(self, prompt: str, system: str) -> str:
         """Generate a response locally using templates."""
         query_lower = prompt.lower()
-        
+
         # Extract key intent
         if any(w in query_lower for w in ['what is', 'explain', 'describe', 'tell me about']):
             return self._template_explain(prompt)
@@ -623,7 +622,7 @@ class LLMClient:
             return self._template_prognosis()
         else:
             return self._template_general()
-    
+
     def _template_explain(self, query: str) -> str:
         return """Based on the provided medical knowledge:
 
@@ -686,7 +685,7 @@ Note: Statistics are averages; individual outcomes vary. Discuss your specific s
 
 I can help you with:
 • Understanding different types of brain tumors
-• Explaining symptoms and diagnostic methods  
+• Explaining symptoms and diagnostic methods
 • Providing information about treatment options
 • Interpreting analysis results from this tool
 
@@ -701,7 +700,7 @@ How can I help you today?"""
 class AgenticChatbot:
     """
     Agentic chatbot with RAG.
-    
+
     Features:
     - Semantic retrieval from knowledge base
     - Tool-based reasoning
@@ -709,50 +708,50 @@ class AgenticChatbot:
     - Conversation memory
     - Graceful fallbacks
     """
-    
-    def __init__(self, knowledge_base_path: Optional[str] = None):
+
+    def __init__(self, knowledge_base_path: str | None = None):
         if knowledge_base_path is None:
             knowledge_base_path = str(
                 Path(__file__).parent.parent.parent / 'knowledge_base' / 'medical_knowledge.json'
             )
-        
+
         self.retriever = HybridRetriever(knowledge_base_path)
         self.tools = AgentTools(self.retriever)
         self.llm = LLMClient()
-        self.sessions: Dict[str, List[Dict]] = {}
-        
+        self.sessions: dict[str, list[dict]] = {}
+
         logger.info("AgenticChatbot initialized")
-    
-    def chat(self, message: str, session_id: str = "default", 
-             analysis_context: Optional[Dict] = None) -> Dict[str, Any]:
+
+    def chat(self, message: str, session_id: str = "default",
+             analysis_context: dict | None = None) -> dict[str, Any]:
         """
         Process a chat message and return a response.
-        
+
         Args:
             message: User's message
             session_id: Session identifier for conversation memory
             analysis_context: Optional analysis results for context
-            
+
         Returns:
             Response dictionary with message, sources, confidence, etc.
         """
         start_time = time.time()
-        
+
         # Get or create session
         if session_id not in self.sessions:
             self.sessions[session_id] = []
         history = self.sessions[session_id]
-        
+
         # Step 1: Understand intent and gather context
         context_parts = []
         sources = []
-        
+
         # Tool 1: Check analysis context
         if analysis_context:
             analysis_result = self.tools.analyze_context(analysis_context)
             if analysis_result.success:
                 context_parts.append(f"[Current Analysis]\n{analysis_result.content}")
-                
+
                 # Auto-fetch info about detected tumor type
                 prediction = analysis_context.get('prediction', {})
                 tumor_class = prediction.get('class', '')
@@ -760,23 +759,23 @@ class AgenticChatbot:
                     tumor_info = self.tools.get_tumor_info(tumor_class)
                     if tumor_info.success:
                         context_parts.append(f"[About {tumor_class.title()}]\n{tumor_info.content[:800]}")
-        
+
         # Tool 2: Search knowledge base
         kb_result = self.tools.search_knowledge_base(message)
         if kb_result.success:
             context_parts.append(f"[Knowledge Base]\n{kb_result.content}")
             sources = kb_result.metadata.get('sources', [])
-        
+
         # Build the prompt
         system_prompt = self._build_system_prompt()
-        
+
         context = "\n\n".join(context_parts) if context_parts else "No specific context available."
-        
+
         history_text = ""
         if history:
             recent = history[-CONFIG.max_history:]
             history_text = "\n".join([f"{h['role'].title()}: {h['content'][:200]}" for h in recent])
-        
+
         user_prompt = f"""Context Information:
 {context}
 
@@ -785,26 +784,26 @@ class AgenticChatbot:
 User Question: {message}
 
 Please provide a helpful, accurate, and medically appropriate response based on the context above."""
-        
+
         # Generate response
         response_text, model_used = self.llm.generate(user_prompt, system_prompt)
-        
+
         # Update session history
         history.append({"role": "user", "content": message})
         history.append({"role": "assistant", "content": response_text})
-        
+
         # Keep history manageable
         if len(history) > CONFIG.max_history * 2:
             self.sessions[session_id] = history[-(CONFIG.max_history * 2):]
-        
+
         # Calculate confidence based on retrieval quality
         confidence = 0.7
         if sources:
             avg_score = sum(s.get('score', 0) for s in sources) / len(sources)
             confidence = min(0.95, 0.5 + avg_score * 0.5)
-        
+
         processing_time = time.time() - start_time
-        
+
         return {
             "message": response_text,
             "sources": [
@@ -822,7 +821,7 @@ Please provide a helpful, accurate, and medically appropriate response based on 
             "model_used": model_used,
             "processing_time": processing_time
         }
-    
+
     def _build_system_prompt(self) -> str:
         """Build the system prompt for the LLM."""
         return """You are MidLens AI, a specialized medical AI assistant focused on brain tumor information.
@@ -843,14 +842,14 @@ IMPORTANT: Never diagnose conditions or recommend specific treatments. Provide g
         """Clear a conversation session."""
         if session_id in self.sessions:
             del self.sessions[session_id]
-    
-    def get_suggestions(self, analysis_context: Optional[Dict] = None) -> List[str]:
+
+    def get_suggestions(self, analysis_context: dict | None = None) -> list[str]:
         """Get contextual question suggestions."""
         if analysis_context:
             prediction = analysis_context.get('prediction', {})
             tumor_class = prediction.get('class', '')
             display_name = prediction.get('display_name', tumor_class)
-            
+
             if tumor_class and tumor_class != 'notumor':
                 return [
                     f"What is {display_name}?",
@@ -859,7 +858,7 @@ IMPORTANT: Never diagnose conditions or recommend specific treatments. Provide g
                     "Explain my analysis results",
                     "What should I discuss with my doctor?"
                 ]
-        
+
         return [
             "What types of brain tumors can you detect?",
             "What are common symptoms of brain tumors?",
@@ -872,7 +871,7 @@ IMPORTANT: Never diagnose conditions or recommend specific treatments. Provide g
 # =============================================================================
 # FACTORY FUNCTION
 # =============================================================================
-def create_chatbot(knowledge_base_path: Optional[str] = None) -> AgenticChatbot:
+def create_chatbot(knowledge_base_path: str | None = None) -> AgenticChatbot:
     """Create and return a chatbot instance."""
     return AgenticChatbot(knowledge_base_path)
 
@@ -882,18 +881,18 @@ def create_chatbot(knowledge_base_path: Optional[str] = None) -> AgenticChatbot:
 # =============================================================================
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    
+
     # Test the chatbot
     kb_path = Path(__file__).parent.parent.parent / 'knowledge_base' / 'medical_knowledge.json'
     chatbot = create_chatbot(str(kb_path))
-    
+
     # Test queries
     test_queries = [
         "What is a glioma?",
         "What are the symptoms of brain tumors?",
         "What treatment options are available for meningioma?"
     ]
-    
+
     for query in test_queries:
         print(f"\n{'='*60}")
         print(f"Query: {query}")

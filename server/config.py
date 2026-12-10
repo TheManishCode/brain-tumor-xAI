@@ -5,16 +5,14 @@ Centralized configuration for model architecture, class metadata,
 ensemble weights, and application settings.
 """
 
-from dataclasses import dataclass, field
-from typing import Dict, List
-
+from dataclasses import dataclass
 
 # =============================================================================
 # TUMOR CLASS CONFIGURATION
 # =============================================================================
-CLASS_NAMES: List[str] = ["glioma", "meningioma", "notumor", "pituitary"]
+CLASS_NAMES: list[str] = ["glioma", "meningioma", "notumor", "pituitary"]
 
-CLASS_METADATA: Dict[str, dict] = {
+CLASS_METADATA: dict[str, dict] = {
     "glioma": {
         "display_name": "Glioma",
         "description": (
@@ -75,14 +73,14 @@ CLASS_METADATA: Dict[str, dict] = {
 # ENSEMBLE CONFIGURATION
 # =============================================================================
 # Weights derived from validation F1 scores
-MODEL_WEIGHTS: Dict[str, float] = {
+MODEL_WEIGHTS: dict[str, float] = {
     "efficientnet_b3": 0.40,
     "resnet50": 0.35,
     "densenet121": 0.25,
 }
 
 # Temperature scaling for probability calibration
-TEMPERATURE_SCALES: Dict[str, float] = {
+TEMPERATURE_SCALES: dict[str, float] = {
     "efficientnet_b3": 1.15,
     "resnet50": 1.22,
     "densenet121": 1.28,

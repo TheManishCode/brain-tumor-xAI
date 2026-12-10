@@ -16,6 +16,7 @@ POST /api/chat/clear    → Clear chat session
 GET  /api/chat/status   → Chatbot status
 """
 
+import importlib.util
 import logging
 import time
 from pathlib import Path
@@ -60,11 +61,10 @@ def create_app() -> Flask:
     classifier = TumorClassifier(models_dir=SETTINGS.models_dir)
 
     # Explainability (optional)
-    try:
-        from .explainability import ExplainabilityEngine
-        explainability_available = True
-    except ImportError:
-        explainability_available = False
+    explainability_available = (
+        importlib.util.find_spec("server.explainability") is not None
+    )
+    if not explainability_available:
         logger.warning("Explainability module not available")
 
     # Chatbot (primary → fallback)

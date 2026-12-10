@@ -7,15 +7,15 @@ Gemini: Uses Retry-After header from 429 responses (Google's recommended approac
 Groq: Uses rolling window rate limiter (stateless rate limiting)
 """
 
-import os
 import json
+import logging
+import os
 import ssl
 import time
-import logging
-import urllib.request
 import urllib.error
+import urllib.request
 from pathlib import Path
-from typing import Optional, Tuple, Dict, Any
+from typing import Any
 
 from .rate_limiter import RollingWindowRateLimiter
 
@@ -29,7 +29,7 @@ def _load_env():
     """Load environment variables from .env file."""
     env_path = Path(__file__).parent.parent.parent / '.env'
     if env_path.exists():
-        with open(env_path, 'r') as f:
+        with open(env_path) as f:
             for line in f:
                 line = line.strip()
                 if line and not line.startswith('#') and '=' in line:
@@ -47,8 +47,8 @@ _load_env()
 # Gemini: Uses Retry-After header from 429 responses (no pre-emptive limiting)
 
 GROQ_LIMITER = RollingWindowRateLimiter(
-    max_calls=30, 
-    window_seconds=60, 
+    max_calls=30,
+    window_seconds=60,
     name="groq"
 )
 
@@ -76,23 +76,23 @@ def get_groq_key() -> str:
 # GEMINI CLIENT
 # =============================================================================
 def call_gemini(
-    prompt: str, 
+    prompt: str,
     temperature: float = 0.7,
     max_tokens: int = 800
 ) -> str:
     """
     Call Gemini API - single attempt, no retries.
-    
+
     If rate limited (429), raises immediately to allow fallback to local.
-    
+
     Args:
         prompt: The prompt to send to Gemini
         temperature: Generation temperature (0.0 - 1.0)
         max_tokens: Maximum output tokens
-        
+
     Returns:
         The generated text response
-        
+
     Raises:
         ValueError: If no API key is configured
         RuntimeError: If API call fails (including 429)
@@ -100,9 +100,9 @@ def call_gemini(
     api_key = get_gemini_key()
     if not api_key:
         raise ValueError("GEMINI_API_KEY not configured")
-    
+
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}"
-    
+
     payload = json.dumps({
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
@@ -110,24 +110,24 @@ def call_gemini(
             "maxOutputTokens": max_tokens
         }
     }).encode()
-    
+
     try:
         req = urllib.request.Request(
-            url, 
-            data=payload, 
+            url,
+            data=payload,
             headers={'Content-Type': 'application/json'}
         )
-        
+
         with urllib.request.urlopen(req, timeout=15, context=_ssl_context) as resp:
             data = json.loads(resp.read().decode())
-        
+
         return data['candidates'][0]['content']['parts'][0]['text']
-        
+
     except urllib.error.HTTPError as e:
         if e.code == 429:
             raise RuntimeError("Gemini rate limited")
         raise RuntimeError(f"Gemini API error {e.code}: {e.reason}")
-        
+
     except Exception as e:
         raise RuntimeError(f"Gemini API failed: {e}")
 
@@ -144,17 +144,17 @@ def call_groq(
 ) -> str:
     """
     Call Groq API with automatic rate limiting and retry.
-    
+
     Args:
         prompt: The prompt to send to Groq
         retries: Number of retry attempts
         temperature: Generation temperature (0.0 - 1.0)
         max_tokens: Maximum output tokens
         model: Groq model to use
-        
+
     Returns:
         The generated text response
-        
+
     Raises:
         ValueError: If no API key is configured
         RuntimeError: If all retries fail
@@ -162,25 +162,25 @@ def call_groq(
     api_key = get_groq_key()
     if not api_key:
         raise ValueError("GROQ_API_KEY not configured")
-    
+
     url = "https://api.groq.com/openai/v1/chat/completions"
-    
+
     payload = json.dumps({
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "temperature": temperature,
         "max_tokens": max_tokens
     }).encode()
-    
+
     for attempt in range(retries):
         try:
             # Wait for rate limit clearance
             wait_time = GROQ_LIMITER.wait()
             if wait_time > 0:
                 logger.debug(f"[Groq] Rate limit wait: {wait_time:.1f}s")
-            
+
             logger.debug(f"[Groq] API call (attempt {attempt + 1}/{retries})")
-            
+
             req = urllib.request.Request(
                 url,
                 data=payload,
@@ -189,29 +189,29 @@ def call_groq(
                     'Content-Type': 'application/json'
                 }
             )
-            
+
             with urllib.request.urlopen(req, timeout=30, context=_ssl_context) as resp:
                 data = json.loads(resp.read().decode())
-            
+
             return data['choices'][0]['message']['content']
-            
+
         except Exception as e:
             error_str = str(e)
-            
+
             # Handle 429 with backoff
             if "429" in error_str:
                 backoff = 5 * (attempt + 1)
                 logger.warning(f"[Groq] 429 error, backing off {backoff}s")
                 time.sleep(backoff)
                 continue
-            
+
             if attempt < retries - 1:
                 logger.warning(f"[Groq] Error: {e}, retrying...")
                 time.sleep(1)
                 continue
-            
+
             raise RuntimeError(f"Groq API failed: {e}")
-    
+
     raise RuntimeError("Groq API failed after all retries")
 
 
@@ -223,38 +223,38 @@ def call_llm(
     prefer_gemini: bool = True,
     temperature: float = 0.7,
     max_tokens: int = 800
-) -> Tuple[str, str]:
+) -> tuple[str, str]:
     """
     Call the best available LLM with automatic fallback.
-    
+
     Order: Gemini → Groq → raises error
-    
+
     Args:
         prompt: The prompt to send
         prefer_gemini: Whether to try Gemini first
         temperature: Generation temperature
         max_tokens: Maximum output tokens
-        
+
     Returns:
         Tuple of (response_text, model_name)
-        
+
     Raises:
         RuntimeError: If no LLM is available or all fail
     """
     providers = []
-    
+
     if prefer_gemini and get_gemini_key():
         providers.append(('gemini', call_gemini, "gemini-2.0-flash"))
     if get_groq_key():
         providers.append(('groq', call_groq, "groq-llama3"))
     if not prefer_gemini and get_gemini_key():
         providers.append(('gemini', call_gemini, "gemini-2.0-flash"))
-    
+
     if not providers:
         raise RuntimeError("No LLM providers configured (need GEMINI_API_KEY or GROQ_API_KEY)")
-    
+
     last_error = None
-    
+
     for name, call_fn, model_name in providers:
         try:
             response = call_fn(prompt, temperature=temperature, max_tokens=max_tokens)
@@ -263,7 +263,7 @@ def call_llm(
             logger.warning(f"[{name}] Failed: {e}")
             last_error = e
             continue
-    
+
     raise RuntimeError(f"All LLM providers failed. Last error: {last_error}")
 
 
@@ -280,7 +280,7 @@ def get_available_providers() -> list:
     return providers
 
 
-def get_rate_limit_status() -> Dict[str, Any]:
+def get_rate_limit_status() -> dict[str, Any]:
     """Get current rate limit status for all providers."""
     return {
         'gemini': {
