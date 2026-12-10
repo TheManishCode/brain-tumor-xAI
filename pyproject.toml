@@ -25,3 +25,5 @@ known-first-party = ["server"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# run the suite from the repo root without installing the package
+pythonpath = ["."]
