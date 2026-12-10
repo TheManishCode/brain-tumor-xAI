@@ -35,6 +35,21 @@ from .config import (
 logger = logging.getLogger(__name__)
 
 
+class ModelsNotReadyError(RuntimeError):
+    """No checkpoint loaded, so no prediction can be made.
+
+    The service refuses the request instead of inventing a class label:
+    a tumour diagnosis is not something to guess at.
+    """
+
+    def __init__(self, models_dir: str) -> None:
+        self.models_dir = models_dir
+        super().__init__(
+            f"No model checkpoint loaded from '{models_dir}'. "
+            "Prediction refused."
+        )
+
+
 # =============================================================================
 # MODEL ARCHITECTURE
 # =============================================================================
@@ -148,6 +163,7 @@ class TumorClassifier:
         self.models_dir = Path(models_dir)
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.models: Dict[str, nn.Module] = {}
+        self.load_errors: Dict[str, str] = {}
         self.preprocessor = ImagePreprocessor()
 
         # Standard transform
@@ -237,8 +253,9 @@ class TumorClassifier:
                 model.eval()
                 self.models[architecture] = model
                 logger.info("✓ Loaded %s", architecture)
-            except Exception as e:
+            except Exception as e:  # one bad checkpoint must not hide the others
                 logger.error("✗ Failed to load %s: %s", architecture, e)
+                self.load_errors[architecture] = str(e)
 
         logger.info(
             "Ensemble initialised: %d models on %s",
@@ -267,10 +284,10 @@ class TumorClassifier:
             Dict with ``predicted_class``, ``confidence``, ``probabilities``,
             ``uncertainty`` and ``ensemble_info``.
         """
-        processed_image = self.preprocessor.preprocess(image)
-
         if not self.is_ready:
-            return self._create_demo_result()
+            raise ModelsNotReadyError(str(self.models_dir))
+
+        processed_image = self.preprocessor.preprocess(image)
 
         model_predictions: Dict[str, np.ndarray] = {}
 
@@ -397,12 +414,12 @@ class TumorClassifier:
         return base64.b64encode(buffer.getvalue()).decode()
 
     # ------------------------------------------------------------------
-    def _create_demo_result(self) -> Dict[str, Any]:
+    def status(self) -> Dict[str, Any]:
+        """Report what loaded, for health checks and startup logs."""
         return {
-            "predicted_class": "glioma",
-            "metadata": CLASS_METADATA["glioma"],
-            "confidence": 0.0,
-            "probabilities": {c: 25.0 for c in CLASS_NAMES},
-            "demo_mode": True,
-            "message": "Models not loaded — showing demo result",
+            "ready": self.is_ready,
+            "models_loaded": sorted(self.models),
+            "models_expected": sorted(MODEL_WEIGHTS),
+            "load_errors": dict(self.load_errors),
+            "device": str(self.device),
         }

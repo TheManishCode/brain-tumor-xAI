@@ -26,7 +26,7 @@ from flask import Flask, jsonify, request, send_from_directory  # type: ignore[i
 from flask_cors import CORS  # type: ignore[import-not-found]
 from PIL import Image
 
-from .classifier import TumorClassifier
+from .classifier import ModelsNotReadyError, TumorClassifier
 from .config import CLASS_NAMES, SETTINGS
 
 # ---------------------------------------------------------------------------
@@ -89,6 +89,18 @@ def create_app() -> Flask:
         except Exception as exc2:
             logger.warning("Fallback chatbot also unavailable: %s", exc2)
 
+    def models_unavailable():
+        """503 body used by every route that would otherwise need a model."""
+        return jsonify({
+            "success": False,
+            "error": "models_not_loaded",
+            "message": (
+                "No model checkpoint is loaded, so no prediction was made. "
+                "See /api/health for which checkpoints failed to load."
+            ),
+            "models_dir": SETTINGS.models_dir,
+        }), 503
+
     # ------------------------------------------------------------------
     # Routes: General
     # ------------------------------------------------------------------
@@ -104,6 +116,7 @@ def create_app() -> Flask:
                 "/api/chat": "POST — AI chatbot for brain tumor questions",
             },
             "models_loaded": classifier.is_ready,
+            "prediction_available": classifier.is_ready,
             "chatbot_available": chatbot_available,
         })
 
@@ -116,14 +129,21 @@ def create_app() -> Flask:
     # ------------------------------------------------------------------
     @app.route("/api/health", methods=["GET"])
     def health_check():
-        return jsonify({
-            "status": "healthy",
+        payload = {
+            "status": "healthy" if classifier.is_ready else "degraded",
             "service": SETTINGS.service_name,
             "version": SETTINGS.version,
             "models_loaded": classifier.is_ready,
             "num_models": len(classifier.models),
             "device": str(classifier.device),
-        })
+        }
+        if not classifier.is_ready:
+            payload["detail"] = (
+                "No model checkpoint loaded; /api/predict, /api/explain and "
+                "/api/analyze return 503."
+            )
+            payload["load_errors"] = classifier.load_errors
+        return jsonify(payload)
 
     # ------------------------------------------------------------------
     # Routes: Prediction
@@ -135,6 +155,9 @@ def create_app() -> Flask:
         file = request.files["file"]
         if file.filename == "":
             return jsonify({"error": "No file selected"}), 400
+
+        if not classifier.is_ready:
+            return models_unavailable()
 
         try:
             image = Image.open(file.stream)
@@ -153,6 +176,9 @@ def create_app() -> Flask:
                     logger.warning("GradCAM generation failed: %s", grad_err)
 
             return jsonify(response)
+        except ModelsNotReadyError as exc:
+            logger.error("Prediction refused: %s", exc)
+            return models_unavailable()
         except Exception as exc:
             logger.error("Prediction error: %s", exc)
             return jsonify({"error": str(exc)}), 500
@@ -166,6 +192,9 @@ def create_app() -> Flask:
             return jsonify({"error": "No file provided"}), 400
         file = request.files["file"]
 
+        if not classifier.is_ready:
+            return models_unavailable()
+
         try:
             image = Image.open(file.stream)
             result = classifier.predict(image, use_tta=True)
@@ -176,6 +205,9 @@ def create_app() -> Flask:
                 "confidence": result["confidence"],
                 "heatmap": heatmap,
             })
+        except ModelsNotReadyError as exc:
+            logger.error("Explanation refused: %s", exc)
+            return models_unavailable()
         except Exception as exc:
             logger.error("Explanation error: %s", exc)
             return jsonify({"error": str(exc)}), 500
@@ -190,6 +222,9 @@ def create_app() -> Flask:
         file = request.files["file"]
         if file.filename == "":
             return jsonify({"error": "No file selected"}), 400
+
+        if not classifier.is_ready:
+            return models_unavailable()
 
         try:
             start_time = time.time()
@@ -264,6 +299,9 @@ def create_app() -> Flask:
                     response["explainability_error"] = str(xai_err)
 
             return jsonify(response)
+        except ModelsNotReadyError as exc:
+            logger.error("Analysis refused: %s", exc)
+            return models_unavailable()
         except Exception as exc:
             logger.error("Analysis error: %s", exc)
             return jsonify({"error": str(exc)}), 500

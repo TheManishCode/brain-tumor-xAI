@@ -1,6 +1,6 @@
 // API Types
 export interface HealthStatus {
-  status: 'healthy' | 'unhealthy'
+  status: 'healthy' | 'degraded' | 'unhealthy'
   models_loaded: boolean
   device: string
   ensemble_size: number
