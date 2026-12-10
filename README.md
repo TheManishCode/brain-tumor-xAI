@@ -237,7 +237,7 @@ npm run dev
 ## How the Ensemble Works
 
 1. **Preprocessing** — Input MRI is resized to 224×224, enhanced with CLAHE, converted to 3-channel RGB, and normalized with ImageNet statistics.
-2. **Test-Time Augmentation** — Each model runs 7 transforms: original, horizontal flip, vertical flip, center crop (256→224), and rotations at 90°, 180°, 270°. Predictions are averaged.
+2. **Test-Time Augmentation** — Each model runs 7 views of the same scan: as acquired, a 256→224 centre crop, a left-right mirror, ±8° rotation, a 5% shift and zoom, and slight brightness/contrast jitter. Views stay inside the anatomy a scanner can produce; there are no vertical flips or 90°/270° rotations, because an axial MRI cannot arrive that way. Predictions are averaged.
 3. **Weighted Voting** — Model outputs are combined using F1-derived weights (40/35/25%).
 4. **Temperature Scaling** — Per-model temperature values (1.15, 1.22, 1.28) calibrate raw logits into reliable confidence scores.
 5. **Explainability** — Grad-CAM heatmaps highlight which regions influenced the decision.
@@ -264,9 +264,6 @@ label), and it must never execute code out of a `.pth` file.
   `/api/explain` and `/api/analyze` return 503 and `/api/health` reports
   `degraded`. That is deliberate: an unreachable model must not look like a
   confident diagnosis.
-- **Test-time augmentation is anatomically loose.** The seven transforms include
-  a vertical flip and 90°/270° rotations. Axial MRI has a fixed anatomical
-  orientation, so those transforms feed the network images that cannot occur.
 - **Ensemble weights and temperatures are unverified constants** with no
   derivation script and no calibration report.
 - **Grad-CAM can describe a different decision than the reported one.** The

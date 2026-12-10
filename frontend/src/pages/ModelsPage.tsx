@@ -115,17 +115,16 @@ export function ModelsPage() {
                   Test-Time Augmentation
                 </h3>
                 <p className="text-sm text-dark-400 mb-4">
-                  Each model runs 7 augmentations per image, averaging predictions 
-                  for more robust and reliable results.
+                  Each model runs 7 views of the same image, averaging predictions
+                  for steadier results. Every view is one a scanner could produce.
                 </p>
                 <div className="text-sm text-dark-500 space-y-1">
                   <p>• Original image</p>
-                  <p>• Horizontal flip</p>
-                  <p>• Vertical flip</p>
                   <p>• Center crop 256→224</p>
-                  <p>• Rotation 90°</p>
-                  <p>• Rotation 180°</p>
-                  <p>• Rotation 270°</p>
+                  <p>• Left-right mirror</p>
+                  <p>• Rotation ±8°</p>
+                  <p>• 5% shift and zoom</p>
+                  <p>• Brightness and contrast jitter</p>
                 </div>
               </Card>
             </motion.div>

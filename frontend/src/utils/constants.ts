@@ -98,7 +98,7 @@ export const FEATURES = [
   },
   {
     title: 'Test-Time Augmentation',
-    description: '7 augmentations per model for robust predictions even on images from unknown sources.',
+    description: '7 views per model, each one a view a scanner could actually produce.',
     iconName: 'refresh',
     color: 'purple' as const
   },

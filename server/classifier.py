@@ -238,52 +238,53 @@ class TumorClassifier:
     # Internal helpers
     # ------------------------------------------------------------------
     def _create_tta_transforms(self) -> List[transforms.Compose]:
+        """Views of the same scan that a scanner could plausibly have produced.
+
+        An axial MRI has a fixed anatomical orientation, so test-time views are
+        limited to small rotations, a small shift and zoom, mirroring and
+        intensity variation. Earlier versions also applied a vertical flip and
+        90/180/270 degree rotations, which hand the network anatomy that cannot
+        occur and changed the top class on out-of-distribution images.
+
+        Treating TTA as sampling plausible acquisitions rather than arbitrary
+        symmetries follows Wang et al., "Aleatoric uncertainty estimation with
+        test-time augmentation for medical image segmentation with convolutional
+        neural networks", Neurocomputing 335 (2019) 34-45, arXiv:1807.07356.
+        """
         normalize = transforms.Normalize(
             mean=[0.485, 0.456, 0.406],
             std=[0.229, 0.224, 0.225],
         )
+
+        def view(*steps: Any) -> transforms.Compose:
+            return transforms.Compose([
+                transforms.Resize((224, 224)),
+                *steps,
+                transforms.ToTensor(),
+                normalize,
+            ])
+
         return [
-            transforms.Compose([
-                transforms.Resize((224, 224)),
-                transforms.ToTensor(),
-                normalize,
-            ]),
-            transforms.Compose([
-                transforms.Resize((224, 224)),
-                transforms.RandomHorizontalFlip(p=1.0),
-                transforms.ToTensor(),
-                normalize,
-            ]),
-            transforms.Compose([
-                transforms.Resize((224, 224)),
-                transforms.RandomVerticalFlip(p=1.0),
-                transforms.ToTensor(),
-                normalize,
-            ]),
+            # as acquired
+            view(),
+            # zoomed in: 256 -> 224 centre crop
             transforms.Compose([
                 transforms.Resize((256, 256)),
                 transforms.CenterCrop(224),
                 transforms.ToTensor(),
                 normalize,
             ]),
-            transforms.Compose([
-                transforms.Resize((224, 224)),
-                transforms.RandomRotation(degrees=(90, 90)),
-                transforms.ToTensor(),
-                normalize,
-            ]),
-            transforms.Compose([
-                transforms.Resize((224, 224)),
-                transforms.RandomRotation(degrees=(180, 180)),
-                transforms.ToTensor(),
-                normalize,
-            ]),
-            transforms.Compose([
-                transforms.Resize((224, 224)),
-                transforms.RandomRotation(degrees=(270, 270)),
-                transforms.ToTensor(),
-                normalize,
-            ]),
+            # mirrored left-right, which keeps the axial plane
+            view(transforms.RandomHorizontalFlip(p=1.0)),
+            # small in-plane rotation either way
+            view(transforms.RandomRotation(degrees=(8, 8))),
+            view(transforms.RandomRotation(degrees=(-8, -8))),
+            # small shift and zoom, as a slightly different head position gives
+            view(transforms.RandomAffine(
+                degrees=0, translate=(0.05, 0.05), scale=(0.95, 1.05)
+            )),
+            # acquisition intensity variation
+            view(transforms.ColorJitter(brightness=0.1, contrast=0.1)),
         ]
 
     def _load_models(self) -> None:
