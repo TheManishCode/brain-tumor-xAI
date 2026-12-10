@@ -50,6 +50,59 @@ class ModelsNotReadyError(RuntimeError):
         )
 
 
+def _allow_numpy_metadata() -> None:
+    """Permit the numpy types that training scripts store as metadata.
+
+    Checkpoints written by the training loop carry ``val_acc`` and a config
+    dict holding numpy scalars and dtypes. Torch's weights-only unpickler
+    refuses every global that is not allowlisted, so this registers those
+    numeric types and nothing else.
+    """
+    if not hasattr(torch.serialization, "add_safe_globals"):
+        return
+    try:
+        from numpy._core.multiarray import scalar  # numpy >= 2
+    except ImportError:  # pragma: no cover - numpy 1.x
+        from numpy.core.multiarray import scalar  # type: ignore[no-redef]
+
+    allowed = {scalar, np.dtype}
+    for name in (
+        "bool", "uint8", "int8", "int16", "int32", "int64",
+        "float16", "float32", "float64",
+    ):
+        allowed.add(type(np.dtype(name)))
+    torch.serialization.add_safe_globals(list(allowed))
+
+
+def load_checkpoint(path: Path, device: torch.device) -> Dict[str, Any]:
+    """Load a checkpoint without executing code from it.
+
+    ``torch.load(weights_only=False)`` runs whatever pickle payload the file
+    contains, so a swapped or tampered ``.pth`` becomes remote code execution
+    on the server. Checkpoints are loaded weights-only here; a file that needs
+    any other global is refused rather than executed.
+
+    Args:
+        path: Checkpoint file.
+        device: Device to map tensors onto.
+
+    Returns:
+        The checkpoint mapping, which must contain ``model_state``.
+
+    Raises:
+        ValueError: If the file does not look like a MidLens checkpoint.
+        Exception: Whatever torch raises for a file it will not unpickle.
+    """
+    _allow_numpy_metadata()
+    checkpoint = torch.load(path, map_location=device, weights_only=True)
+    if not isinstance(checkpoint, dict) or "model_state" not in checkpoint:
+        raise ValueError(
+            f"{path.name} is not a MidLens checkpoint: expected a dict with "
+            f"'model_state', got {type(checkpoint).__name__}"
+        )
+    return checkpoint
+
+
 # =============================================================================
 # MODEL ARCHITECTURE
 # =============================================================================
@@ -242,11 +295,7 @@ class TumorClassifier:
         for weight_file in self.models_dir.glob("best_*.pth"):
             architecture = weight_file.stem.replace("best_", "")
             try:
-                checkpoint = torch.load(
-                    weight_file,
-                    map_location=self.device,
-                    weights_only=False,
-                )
+                checkpoint = load_checkpoint(weight_file, self.device)
                 model = create_model(architecture)
                 model.load_state_dict(checkpoint["model_state"])
                 model.to(self.device)
