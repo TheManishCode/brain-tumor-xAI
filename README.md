@@ -64,13 +64,44 @@ MidLens is a full-stack application that classifies brain MRI scans into four ca
 
 ## Model Performance
 
-| Model | Accuracy | F1 Score | Ensemble Weight | Parameters |
-|---|---|---|---|---|
-| EfficientNet-B3 | 95.4% | 95.2% | 40% | 12M |
-| ResNet-50 | 93.8% | 93.5% | 35% | 25.6M |
-| DenseNet-121 | 92.5% | 92.1% | 25% | 8M |
+What exists in this repository is the validation accuracy the training loop wrote
+into each checkpoint. It is not a held-out test result, and nothing in the repo
+can currently reproduce it.
 
-Weights derived from validation F1 scores. Temperature scaling values: 1.15, 1.22, 1.28 respectively.
+| Model | Epoch | `val_acc` stored in checkpoint | Ensemble weight | Parameters |
+|---|---|---|---|---|
+| EfficientNet-B3 | 16 | 99.96% | 40% | 12M |
+| ResNet-50 | 26 | 99.87% | 35% | 25.6M |
+| DenseNet-121 | 3 | 98.10% | 25% | 8M |
+
+An earlier version of this README quoted 95.4% / 93.8% / 92.5% with F1 scores.
+Those figures are not reproducible from anything here and have been removed.
+
+Read the table as "what the training run reported on its own validation split
+during model selection". There is no evaluation script, no committed test split
+and no seed in the repository, so no number here is evidence of generalisation to
+unseen images. Re-deriving a defensible number is tracked as the next piece of
+work; until then this project should not be quoted with an accuracy figure.
+
+Ensemble weights (0.40 / 0.35 / 0.25) and temperature scales (1.15 / 1.22 /
+1.28) are constants in `server/config.py`. The scripts that derived them are not
+committed, so treat them as unverified settings rather than measured calibration.
+
+### Why a higher number is not the fix
+
+The public brain-tumour MRI corpora that this class of project trains on do not
+support the scores published on them. Vangala et al., *Scores That Hold,
+Benchmarks That Leak* ([arXiv:2610.00421](https://arxiv.org/abs/2610.00421)),
+audit the three widely used corpora and find 28.8% of the dominant corpus's
+official test split has a near-twin in its own training split, 95.5% of
+traceable test images share a patient with training, and file headers alone
+separate tumour from no-tumour at 0.959 balanced accuracy. Removing every leaked
+test image moves balanced accuracy by -0.009 on average, so a stable score does
+not certify a sound benchmark.
+
+That is the reason this README states a validation number and no claim. The plan
+is a split that is disjoint at the patient level, a committed evaluation script,
+and a header-only baseline reported next to the model.
 
 ---
 
@@ -134,6 +165,12 @@ MidLens/
 ```bash
 git clone https://github.com/TheManishCode/brain-tumor-xAI.git
 cd brain-tumor-xAI
+
+# Weights are stored with Git LFS (~525 MB). Without this step the three .pth
+# files are 134-byte pointers and the API answers 503: it will not predict
+# without a checkpoint.
+git lfs install
+git lfs pull
 
 # Python
 python -m venv .venv
@@ -204,6 +241,39 @@ npm run dev
 3. **Weighted Voting** — Model outputs are combined using F1-derived weights (40/35/25%).
 4. **Temperature Scaling** — Per-model temperature values (1.15, 1.22, 1.28) calibrate raw logits into reliable confidence scores.
 5. **Explainability** — Grad-CAM heatmaps highlight which regions influenced the decision.
+
+---
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+The suite covers the two failure modes that matter for a service like this: it
+must refuse to predict when no checkpoint loaded (503, never a placeholder
+label), and it must never execute code out of a `.pth` file.
+
+---
+
+## Known limitations
+
+- **No held-out evaluation.** See *Model Performance* above.
+- **The service fails closed.** With no checkpoint in `models/`, `/api/predict`,
+  `/api/explain` and `/api/analyze` return 503 and `/api/health` reports
+  `degraded`. That is deliberate: an unreachable model must not look like a
+  confident diagnosis.
+- **Test-time augmentation is anatomically loose.** The seven transforms include
+  a vertical flip and 90°/270° rotations. Axial MRI has a fixed anatomical
+  orientation, so those transforms feed the network images that cannot occur.
+- **Ensemble weights and temperatures are unverified constants** with no
+  derivation script and no calibration report.
+- **Grad-CAM can describe a different decision than the reported one.** The
+  heatmap comes from a single forward pass of one model, while the reported
+  prediction is the temperature-scaled TTA ensemble.
+- **The chatbot falls back silently.** Without `sentence-transformers` it uses a
+  hand-written TF-IDF retriever with no warning.
 
 ---
 
