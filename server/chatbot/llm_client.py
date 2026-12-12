@@ -3,8 +3,13 @@ LLM Client - Centralized API Access
 ====================================
 All LLM calls go through this module.
 
+NVIDIA NIM: OpenAI-compatible chat completions at integrate.api.nvidia.com
 Gemini: Uses Retry-After header from 429 responses (Google's recommended approach)
 Groq: Uses rolling window rate limiter (stateless rate limiting)
+
+Every provider exposes the same signature, so the chatbot does not know which one
+answers. NVIDIA is tried first when a key is configured; the Gemini path stays
+available and unchanged.
 """
 
 import json
@@ -70,6 +75,96 @@ def get_gemini_key() -> str:
 
 def get_groq_key() -> str:
     return os.environ.get('GROQ_API_KEY', '')
+
+
+def get_nvidia_key() -> str:
+    return os.environ.get('NVIDIA_API_KEY', '')
+
+
+def get_nvidia_model() -> str:
+    return os.environ.get('NVIDIA_MODEL', DEFAULT_NVIDIA_MODEL)
+
+
+# =============================================================================
+# NVIDIA CLIENT
+# =============================================================================
+NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
+
+# A fast instruct model from the NIM catalogue. Some models in the catalogue are
+# reasoning models: they spend the token budget in a separate reasoning_content
+# field and can return content: null, which this adapter treats as a failure rather
+# than passing raw chain-of-thought to a patient-facing answer. Override with
+# NVIDIA_MODEL.
+DEFAULT_NVIDIA_MODEL = "minimaxai/minimax-m3.1-flash"
+
+
+def call_nvidia(
+    prompt: str,
+    temperature: float = 0.7,
+    max_tokens: int = 800,
+    system: str = ""
+) -> str:
+    """Call an NVIDIA NIM chat model - single attempt, no retries.
+
+    Raises immediately on failure so the caller can fall back, the same contract
+    call_gemini has.
+
+    Args:
+        prompt: The prompt to send.
+        temperature: Generation temperature.
+        max_tokens: Maximum output tokens.
+        system: Optional system instruction.
+
+    Returns:
+        The generated text.
+
+    Raises:
+        ValueError: If no API key is configured.
+        RuntimeError: If the call fails or returns no content.
+    """
+    api_key = get_nvidia_key()
+    if not api_key:
+        raise ValueError("NVIDIA_API_KEY not configured")
+
+    messages = []
+    if system:
+        messages.append({"role": "system", "content": system})
+    messages.append({"role": "user", "content": prompt})
+
+    payload = json.dumps({
+        "model": get_nvidia_model(),
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }).encode()
+
+    try:
+        request = urllib.request.Request(
+            NVIDIA_URL,
+            data=payload,
+            headers={
+                'Content-Type': 'application/json',
+                'Authorization': f'Bearer {api_key}',
+            }
+        )
+        with urllib.request.urlopen(request, timeout=30, context=_ssl_context) as resp:
+            data = json.loads(resp.read().decode())
+
+        content = data['choices'][0]['message'].get('content')
+        if not content:
+            raise RuntimeError("NVIDIA returned no content")
+        return content.strip()
+
+    except urllib.error.HTTPError as e:
+        if e.code == 429:
+            raise RuntimeError("NVIDIA rate limited")
+        raise RuntimeError(f"NVIDIA API error {e.code}: {e.reason}")
+
+    except RuntimeError:
+        raise
+
+    except Exception as e:
+        raise RuntimeError(f"NVIDIA API failed: {e}")
 
 
 # =============================================================================
@@ -227,7 +322,7 @@ def call_llm(
     """
     Call the best available LLM with automatic fallback.
 
-    Order: Gemini → Groq → raises error
+    Order: NVIDIA → Gemini → Groq → raises error
 
     Args:
         prompt: The prompt to send
@@ -243,6 +338,8 @@ def call_llm(
     """
     providers = []
 
+    if get_nvidia_key():
+        providers.append(('nvidia', call_nvidia, get_nvidia_model()))
     if prefer_gemini and get_gemini_key():
         providers.append(('gemini', call_gemini, "gemini-2.0-flash"))
     if get_groq_key():
@@ -251,7 +348,9 @@ def call_llm(
         providers.append(('gemini', call_gemini, "gemini-2.0-flash"))
 
     if not providers:
-        raise RuntimeError("No LLM providers configured (need GEMINI_API_KEY or GROQ_API_KEY)")
+        raise RuntimeError(
+            "No LLM providers configured (need NVIDIA_API_KEY, GEMINI_API_KEY or GROQ_API_KEY)"
+        )
 
     last_error = None
 
@@ -273,6 +372,8 @@ def call_llm(
 def get_available_providers() -> list:
     """Get list of available LLM providers."""
     providers = []
+    if get_nvidia_key():
+        providers.append('nvidia')
     if get_gemini_key():
         providers.append('gemini')
     if get_groq_key():
@@ -283,6 +384,11 @@ def get_available_providers() -> list:
 def get_rate_limit_status() -> dict[str, Any]:
     """Get current rate limit status for all providers."""
     return {
+        'nvidia': {
+            'available': bool(get_nvidia_key()),
+            'model': get_nvidia_model(),
+            'note': 'OpenAI-compatible chat completions at integrate.api.nvidia.com'
+        },
         'gemini': {
             'available': bool(get_gemini_key()),
             'note': 'Uses Retry-After header (no pre-emptive limiting)'

@@ -189,12 +189,20 @@ copy .env.example .env            # Windows
 # cp .env.example .env            # macOS / Linux
 ```
 
-Add your API keys in `.env` (optional — the chatbot degrades gracefully without them):
+Add your API keys in `.env` (optional — the chatbot degrades gracefully without them).
+The chatbot calls NVIDIA NIM first, then Gemini, then Groq, then its local templates:
 
 ```
+NVIDIA_API_KEY=your_key_here
+# NVIDIA_MODEL=minimaxai/minimax-m3.1-flash   # optional override
+
 GEMINI_API_KEY=your_key_here
 GROQ_API_KEY=your_key_here
 ```
+
+NVIDIA NIM is an OpenAI-compatible endpoint; a free key is issued at build.nvidia.com.
+Some catalogue models are reasoning models that return their answer in a separate
+field and can come back with no content, so the default is a plain instruct model.
 
 ### 3 — Run
 
@@ -280,7 +288,7 @@ label), and it must never execute code out of a `.pth` file.
 |---|---|
 | **ML / Backend** | PyTorch, torchvision, Flask, OpenCV, scikit-learn, sentence-transformers |
 | **Explainability** | Grad-CAM++, Integrated Gradients, Saliency Maps, LIME |
-| **Chatbot** | Agentic RAG, sentence-transformers, Gemini / Groq LLM, PubMed & web search |
+| **Chatbot** | Agentic RAG, sentence-transformers, NVIDIA NIM / Gemini / Groq LLM, PubMed & web search |
 | **Frontend** | React 18, TypeScript, Vite, Tailwind CSS, Framer Motion |
 
 ---

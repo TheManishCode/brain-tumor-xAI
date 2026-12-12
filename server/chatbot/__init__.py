@@ -13,6 +13,7 @@ from .llm_client import (
     call_gemini,
     call_groq,
     call_llm,
+    call_nvidia,
     get_available_providers,
     get_rate_limit_status,
 )
@@ -29,6 +30,7 @@ __all__ = [
     # LLM utilities
     "call_gemini",
     "call_groq",
+    "call_nvidia",
     "call_llm",
     "get_available_providers",
     "get_rate_limit_status",

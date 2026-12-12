@@ -549,6 +549,8 @@ class LLMClient:
 
         # Build provider list for introspection
         self.providers: list[str] = []
+        if os.environ.get('NVIDIA_API_KEY'):
+            self.providers.append('nvidia')
         if os.environ.get('GEMINI_API_KEY'):
             self.providers.append('gemini')
         if os.environ.get('GROQ_API_KEY'):
@@ -569,8 +571,21 @@ class LLMClient:
     def generate(self, prompt: str, system: str = "", temperature: float = 0.7) -> tuple[str, str]:
         """
         Generate a response. Returns (response, model_used).
-        Tries Gemini first, then falls back to local.
+        Tries NVIDIA first, then Gemini, then the local templates.
         """
+        if os.environ.get('NVIDIA_API_KEY'):
+            try:
+                from .llm_client import call_nvidia, get_nvidia_model
+
+                return call_nvidia(
+                    prompt,
+                    temperature=temperature,
+                    max_tokens=CONFIG.max_tokens,
+                    system=system,
+                ), get_nvidia_model()
+            except Exception as e:
+                logger.warning(f"NVIDIA failed: {e}, trying the next provider")
+
         gemini_key = os.environ.get('GEMINI_API_KEY', '')
 
         if gemini_key:
