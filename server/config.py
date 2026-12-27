@@ -99,6 +99,7 @@ class AppSettings:
     host: str = "0.0.0.0"
     port: int = 5000
     max_upload_bytes: int = 50 * 1024 * 1024  # 50 MB
+    max_image_pixels: int = 40_000_000  # a 50 MB file can still decode into gigabytes of pixels
     models_dir: str = "models"
     knowledge_base_path: str = "knowledge_base/medical_knowledge.json"
 

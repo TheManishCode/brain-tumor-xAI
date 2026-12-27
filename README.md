@@ -240,6 +240,12 @@ npm run dev
 | `POST` | `/api/chat/clear` | Clear chat session |
 | `GET` | `/api/chat/status` | Chatbot & LLM provider status |
 
+Uploads are checked before any model sees them: a file that is not a readable image is a `400 unreadable_image`, a
+format a scanner would not produce (anything outside PNG, JPEG, BMP, TIFF and WEBP) is a `415
+unsupported_image_format`, and an image that decodes past the pixel limit (40 million by default, set by
+`AppSettings.max_image_pixels`) is a `413 image_too_large`, because a small file can decode into a very large buffer. A
+model failure returns `500` with a fixed message; the decoder's or the model's own error text stays in the server log.
+
 ---
 
 ## How the Ensemble Works

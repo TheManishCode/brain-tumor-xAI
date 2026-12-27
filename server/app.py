@@ -25,7 +25,7 @@ import numpy as np
 import torch.nn.functional as F
 from flask import Flask, jsonify, request, send_from_directory  # type: ignore[import-not-found]
 from flask_cors import CORS  # type: ignore[import-not-found]
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 
 from .classifier import ModelsNotReadyError, TumorClassifier
 from .config import CLASS_NAMES, SETTINGS
@@ -39,6 +39,44 @@ logging.basicConfig(
     datefmt="%Y-%m-%d %H:%M:%S",
 )
 logger = logging.getLogger(__name__)
+
+
+ALLOWED_IMAGE_FORMATS = frozenset({"PNG", "JPEG", "BMP", "TIFF", "WEBP"})
+
+
+class UploadError(Exception):
+    """An upload that is refused before any model sees it: the status, a code and a message safe to show."""
+
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(message)
+        self.status, self.code, self.message = status, code, message
+
+
+def _open_scan(file) -> Image.Image:
+    """Decode an upload into an image, refusing what a scanner would not produce.
+
+    The file is decoded here rather than inside the model, so a truncated or malformed upload is a 400 with one
+    sentence instead of a 500 carrying the decoder's own error text. A small file can decode into an enormous pixel
+    buffer, so the decoded size is capped as well as the upload size.
+    """
+    try:
+        image = Image.open(file.stream)
+        image.load()
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise UploadError(400, "unreadable_image", "the upload is not a readable image") from exc
+    if image.format not in ALLOWED_IMAGE_FORMATS:
+        raise UploadError(
+            415,
+            "unsupported_image_format",
+            f"upload a PNG, JPEG, BMP, TIFF or WEBP image, not {image.format or 'an unknown format'}",
+        )
+    if image.width * image.height > SETTINGS.max_image_pixels:
+        raise UploadError(
+            413,
+            "image_too_large",
+            f"the image has {image.width * image.height} pixels; the limit is {SETTINGS.max_image_pixels}",
+        )
+    return image
 
 
 # ---------------------------------------------------------------------------
@@ -160,7 +198,7 @@ def create_app() -> Flask:
             return models_unavailable()
 
         try:
-            image = Image.open(file.stream)
+            image = _open_scan(file)
             use_tta = request.form.get("use_tta", "true").lower() == "true"
             include_gradcam = request.form.get("include_gradcam", "true").lower() == "true"
 
@@ -176,12 +214,15 @@ def create_app() -> Flask:
                     logger.warning("GradCAM generation failed: %s", grad_err)
 
             return jsonify(response)
+        except UploadError as exc:
+            logger.info("Prediction refused the upload: %s", exc.code)
+            return jsonify({"error": exc.code, "detail": exc.message}), exc.status
         except ModelsNotReadyError as exc:
             logger.error("Prediction refused: %s", exc)
             return models_unavailable()
-        except Exception as exc:
-            logger.error("Prediction error: %s", exc)
-            return jsonify({"error": str(exc)}), 500
+        except Exception:
+            logger.exception("Prediction failed")
+            return jsonify({"error": "prediction_failed", "detail": "the model could not finish this scan"}), 500
 
     # ------------------------------------------------------------------
     # Routes: Explain (simple Grad-CAM)
@@ -196,7 +237,7 @@ def create_app() -> Flask:
             return models_unavailable()
 
         try:
-            image = Image.open(file.stream)
+            image = _open_scan(file)
             result = classifier.predict(image, use_tta=True)
             heatmap = classifier.generate_gradcam(image)
             return jsonify({
@@ -205,12 +246,15 @@ def create_app() -> Flask:
                 "confidence": result["confidence"],
                 "heatmap": heatmap,
             })
+        except UploadError as exc:
+            logger.info("Explanation refused the upload: %s", exc.code)
+            return jsonify({"error": exc.code, "detail": exc.message}), exc.status
         except ModelsNotReadyError as exc:
             logger.error("Explanation refused: %s", exc)
             return models_unavailable()
-        except Exception as exc:
-            logger.error("Explanation error: %s", exc)
-            return jsonify({"error": str(exc)}), 500
+        except Exception:
+            logger.exception("Explanation failed")
+            return jsonify({"error": "explanation_failed", "detail": "the explanation could not be produced"}), 500
 
     # ------------------------------------------------------------------
     # Routes: Advanced Explainability
@@ -228,7 +272,7 @@ def create_app() -> Flask:
 
         try:
             start_time = time.time()
-            image = Image.open(file.stream)
+            image = _open_scan(file)
 
             use_tta = request.form.get("use_tta", "true").lower() == "true"
             result = classifier.predict(image, use_tta=use_tta)
@@ -299,12 +343,15 @@ def create_app() -> Flask:
                     response["explainability_error"] = str(xai_err)
 
             return jsonify(response)
+        except UploadError as exc:
+            logger.info("Analysis refused the upload: %s", exc.code)
+            return jsonify({"error": exc.code, "detail": exc.message}), exc.status
         except ModelsNotReadyError as exc:
             logger.error("Analysis refused: %s", exc)
             return models_unavailable()
-        except Exception as exc:
-            logger.error("Analysis error: %s", exc)
-            return jsonify({"error": str(exc)}), 500
+        except Exception:
+            logger.exception("Analysis failed")
+            return jsonify({"error": "analysis_failed", "detail": "the analysis could not be completed"}), 500
 
     # ------------------------------------------------------------------
     # Routes: AI Chatbot
@@ -327,9 +374,9 @@ def create_app() -> Flask:
             if hasattr(response, "to_dict"):
                 return jsonify(response.to_dict())  # type: ignore[union-attr]
             return jsonify(response)
-        except Exception as exc:
-            logger.error("Chat error: %s", exc)
-            return jsonify({"error": str(exc)}), 500
+        except Exception:
+            logger.exception("Chat failed")
+            return jsonify({"error": "chat_failed", "detail": "the assistant could not answer that"}), 500
 
     @app.route("/api/chat/suggestions", methods=["POST"])
     def chat_suggestions():
