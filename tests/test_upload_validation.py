@@ -90,3 +90,45 @@ def test_a_readable_scan_still_reaches_the_model(ready_client):
     )
     assert response.status_code == 200
     assert response.get_json()["predicted_class"] == "notumor"
+
+
+@pytest.fixture
+def chat_client(tmp_path, monkeypatch):
+    """A client whose chatbot exists, so the chat route reaches its own input checks."""
+
+    class _Echo:
+        def chat(self, message, session_id, analysis_context=None):
+            return {"answer": f"echo: {message}", "session_id": session_id}
+
+    monkeypatch.setattr(app_module, "SETTINGS", AppSettings(models_dir=str(tmp_path / "models")))
+    import server.chatbot as chatbot_module
+
+    monkeypatch.setattr(chatbot_module, "create_chatbot", lambda path: _Echo())
+    app = app_module.create_app()
+    app.config.update(TESTING=True)
+    return app.test_client()
+
+
+def test_a_chat_message_that_is_not_a_string_is_refused(chat_client):
+    response = chat_client.post("/api/chat", json={"message": 5})
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "invalid_message"
+
+
+def test_an_overlong_chat_message_is_refused_with_the_limit(chat_client):
+    response = chat_client.post("/api/chat", json={"message": "x" * 5000})
+    assert response.status_code == 400
+    body = response.get_json()
+    assert body["error"] == "message_too_long" and "4000" in body["detail"]
+
+
+def test_an_overlong_session_id_is_refused(chat_client):
+    response = chat_client.post("/api/chat", json={"message": "when is it?", "session_id": "s" * 200})
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "invalid_session_id"
+
+
+def test_a_normal_question_still_reaches_the_chatbot(chat_client):
+    response = chat_client.post("/api/chat", json={"message": "how long do you hold seats?", "session_id": "abc"})
+    assert response.status_code == 200
+    assert response.get_json()["answer"] == "echo: how long do you hold seats?"

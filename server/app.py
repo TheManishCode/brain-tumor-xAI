@@ -361,12 +361,28 @@ def create_app() -> Flask:
         if not chatbot_available:
             return jsonify({"error": "AI Chatbot is not available"}), 503
 
-        data = request.get_json()
-        if not data or "message" not in data:
-            return jsonify({"error": "Message is required"}), 400
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or "message" not in data:
+            return jsonify({"error": "message_required", "detail": "send {\"message\": \"...\"}"}), 400
 
         message = data["message"]
+        if not isinstance(message, str) or not message.strip():
+            return jsonify({"error": "invalid_message", "detail": "message must be a non-empty string"}), 400
+        if len(message) > SETTINGS.max_chat_chars:
+            return jsonify({
+                "error": "message_too_long",
+                "detail": f"messages are limited to {SETTINGS.max_chat_chars} characters",
+            }), 400
         session_id = data.get("session_id", "default")
+        if (
+            not isinstance(session_id, str)
+            or not session_id
+            or len(session_id) > SETTINGS.max_session_id_chars
+        ):
+            return jsonify({
+                "error": "invalid_session_id",
+                "detail": f"session_id must be a non-empty string of at most {SETTINGS.max_session_id_chars} characters",
+            }), 400
         analysis_context = data.get("analysis", None)
 
         try:

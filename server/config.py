@@ -100,6 +100,8 @@ class AppSettings:
     port: int = 5000
     max_upload_bytes: int = 50 * 1024 * 1024  # 50 MB
     max_image_pixels: int = 40_000_000  # a 50 MB file can still decode into gigabytes of pixels
+    max_chat_chars: int = 4000  # a question about a scan is a sentence or two, not a document
+    max_session_id_chars: int = 128
     models_dir: str = "models"
     knowledge_base_path: str = "knowledge_base/medical_knowledge.json"
 
