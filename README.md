@@ -246,6 +246,9 @@ unsupported_image_format`, and an image that decodes past the pixel limit (40 mi
 `AppSettings.max_image_pixels`) is a `413 image_too_large`, because a small file can decode into a very large buffer. A
 model failure returns `500` with a fixed message; the decoder's or the model's own error text stays in the server log.
 
+An explanation that fails inside `/api/analyze` returns `explainability_error` with a fixed sentence and the traceback
+goes to the log, so a partially successful analysis is still usable without handing out model paths.
+
 `/api/chat` checks its input the same way: a message that is not a non-empty string is `400 invalid_message`, one longer
 than 4000 characters is `400 message_too_long`, and a `session_id` longer than 128 characters is `400
 invalid_session_id`.

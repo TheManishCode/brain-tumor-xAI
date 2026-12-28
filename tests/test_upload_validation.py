@@ -132,3 +132,35 @@ def test_a_normal_question_still_reaches_the_chatbot(chat_client):
     response = chat_client.post("/api/chat", json={"message": "how long do you hold seats?", "session_id": "abc"})
     assert response.status_code == 200
     assert response.get_json()["answer"] == "echo: how long do you hold seats?"
+
+
+def test_a_failed_explanation_reports_it_without_the_error_text(tmp_path, monkeypatch):
+    class _Broken:
+        def __init__(self, **kwargs):
+            raise RuntimeError("cannot load /srv/models/resnet50.pt: unexpected key in state dict")
+
+    monkeypatch.setattr(app_module, "SETTINGS", AppSettings(models_dir=str(tmp_path / "models")))
+    monkeypatch.setattr(TumorClassifier, "is_ready", property(lambda self: True))
+    monkeypatch.setattr(
+        TumorClassifier,
+        "predict",
+        lambda self, image, use_tta=True: {
+            "predicted_class": "notumor",
+            "confidence": 99.0,
+            "probabilities": {"glioma": 0.0, "meningioma": 0.0, "notumor": 99.0, "pituitary": 1.0},
+            "metadata": {},
+        },
+    )
+    import server.explainability as explainability_module
+
+    monkeypatch.setattr(explainability_module, "ExplainabilityEngine", _Broken)
+    app = app_module.create_app()
+    app.config.update(TESTING=True)
+    response = app.test_client().post(
+        "/api/analyze", data={"file": (_png(), "scan.png")}, content_type="multipart/form-data"
+    )
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["explainability_error"] == "the explanation could not be produced"
+    assert "state dict" not in response.get_data(as_text=True)
+    assert "/srv/models" not in response.get_data(as_text=True)

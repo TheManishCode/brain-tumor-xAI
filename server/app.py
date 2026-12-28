@@ -338,9 +338,9 @@ def create_app() -> Flask:
                         ],
                     )
                     response["explainability"] = explanation
-                except Exception as xai_err:
-                    logger.error("Explainability failed: %s", xai_err)
-                    response["explainability_error"] = str(xai_err)
+                except Exception:
+                    logger.exception("Explainability failed")
+                    response["explainability_error"] = "the explanation could not be produced"
 
             return jsonify(response)
         except UploadError as exc:
