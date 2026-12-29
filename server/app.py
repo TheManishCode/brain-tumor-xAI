@@ -26,6 +26,7 @@ import torch.nn.functional as F
 from flask import Flask, jsonify, request, send_from_directory  # type: ignore[import-not-found]
 from flask_cors import CORS  # type: ignore[import-not-found]
 from PIL import Image, UnidentifiedImageError
+from werkzeug.exceptions import HTTPException
 
 from .classifier import ModelsNotReadyError, TumorClassifier
 from .config import CLASS_NAMES, SETTINGS
@@ -42,6 +43,17 @@ logger = logging.getLogger(__name__)
 
 
 ALLOWED_IMAGE_FORMATS = frozenset({"PNG", "JPEG", "BMP", "TIFF", "WEBP"})
+
+# One code per refusal, so a client can branch on the error instead of matching prose. Every error body carries the
+# same two keys: `error` is the code, `detail` is the sentence a person can read.
+FRAMEWORK_ERROR_CODES = {
+    400: "bad_request",
+    404: "not_found",
+    405: "method_not_allowed",
+    413: "upload_too_large",
+    415: "unsupported_media_type",
+    500: "server_error",
+}
 
 
 class UploadError(Exception):
@@ -127,6 +139,20 @@ def create_app() -> Flask:
         except Exception as exc2:
             logger.warning("Fallback chatbot also unavailable: %s", exc2)
 
+    @app.errorhandler(HTTPException)
+    def framework_error(error: HTTPException):
+        """Answer with the same JSON shape when the refusal comes from Flask rather than from a route.
+
+        An upload over ``MAX_CONTENT_LENGTH`` never reaches a route: Flask refuses it while reading the request body
+        and returns its own HTML page, so a client that parses JSON sees a decode error instead of the reason. The same
+        applies to an unknown path or a wrong method.
+        """
+        status = error.code or 500
+        detail = error.description
+        if status == 413:
+            detail = f"uploads are limited to {SETTINGS.max_upload_bytes} bytes"
+        return jsonify({"error": FRAMEWORK_ERROR_CODES.get(status, "http_error"), "detail": detail}), status
+
     def models_unavailable():
         """503 body used by every route that would otherwise need a model."""
         return jsonify({
@@ -189,10 +215,16 @@ def create_app() -> Flask:
     @app.route("/api/predict", methods=["POST"])
     def predict():
         if "file" not in request.files:
-            return jsonify({"error": "No file provided"}), 400
+            return jsonify({
+                "error": "file_required",
+                "detail": "attach the scan as the multipart field named file",
+            }), 400
         file = request.files["file"]
         if file.filename == "":
-            return jsonify({"error": "No file selected"}), 400
+            return jsonify({
+                "error": "file_empty",
+                "detail": "the uploaded file has no name, so there is nothing to read",
+            }), 400
 
         if not classifier.is_ready:
             return models_unavailable()
@@ -230,7 +262,10 @@ def create_app() -> Flask:
     @app.route("/api/explain", methods=["POST"])
     def explain():
         if "file" not in request.files:
-            return jsonify({"error": "No file provided"}), 400
+            return jsonify({
+                "error": "file_required",
+                "detail": "attach the scan as the multipart field named file",
+            }), 400
         file = request.files["file"]
 
         if not classifier.is_ready:
@@ -262,10 +297,16 @@ def create_app() -> Flask:
     @app.route("/api/analyze", methods=["POST"])
     def analyze_with_explainability():
         if "file" not in request.files:
-            return jsonify({"error": "No file provided"}), 400
+            return jsonify({
+                "error": "file_required",
+                "detail": "attach the scan as the multipart field named file",
+            }), 400
         file = request.files["file"]
         if file.filename == "":
-            return jsonify({"error": "No file selected"}), 400
+            return jsonify({
+                "error": "file_empty",
+                "detail": "the uploaded file has no name, so there is nothing to read",
+            }), 400
 
         if not classifier.is_ready:
             return models_unavailable()
@@ -359,7 +400,10 @@ def create_app() -> Flask:
     @app.route("/api/chat", methods=["POST"])
     def chat():
         if not chatbot_available:
-            return jsonify({"error": "AI Chatbot is not available"}), 503
+            return jsonify({
+                "error": "chatbot_unavailable",
+                "detail": "no assistant is configured on this server, so there is nothing to answer with",
+            }), 503
 
         data = request.get_json(silent=True)
         if not isinstance(data, dict) or "message" not in data:
@@ -397,7 +441,10 @@ def create_app() -> Flask:
     @app.route("/api/chat/suggestions", methods=["POST"])
     def chat_suggestions():
         if not chatbot_available:
-            return jsonify({"error": "AI Chatbot is not available"}), 503
+            return jsonify({
+                "error": "chatbot_unavailable",
+                "detail": "no assistant is configured on this server, so there is nothing to answer with",
+            }), 503
 
         data = request.get_json() or {}
         analysis = data.get("analysis", None)
@@ -430,7 +477,10 @@ def create_app() -> Flask:
     @app.route("/api/chat/clear", methods=["POST"])
     def clear_chat():
         if not chatbot_available:
-            return jsonify({"error": "AI Chatbot is not available"}), 503
+            return jsonify({
+                "error": "chatbot_unavailable",
+                "detail": "no assistant is configured on this server, so there is nothing to answer with",
+            }), 503
         data = request.get_json() or {}
         session_id = data.get("session_id", "default")
         chatbot.clear_session(session_id)  # type: ignore[union-attr]
@@ -441,7 +491,8 @@ def create_app() -> Flask:
         if not chatbot_available:
             return jsonify({
                 "available": False,
-                "message": "AI Chatbot is not available",
+                "error": "chatbot_unavailable",
+                "message": "no assistant is configured on this server",
             })
 
         providers = getattr(

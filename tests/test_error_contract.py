@@ -1,0 +1,102 @@
+"""Every refusal leaves as JSON with a code, including the ones Flask raises before a route runs."""
+
+import io
+
+import pytest
+from PIL import Image
+
+from server import app as app_module
+from server.classifier import TumorClassifier
+from server.config import AppSettings
+
+
+def _png(size: int = 32) -> io.BytesIO:
+    buffer = io.BytesIO()
+    Image.new("L", (size, size), color=128).save(buffer, format="PNG")
+    buffer.seek(0)
+    return buffer
+
+
+@pytest.fixture
+def ready_client(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module, "SETTINGS", AppSettings(models_dir=str(tmp_path / "models")))
+    monkeypatch.setattr(TumorClassifier, "is_ready", property(lambda self: True))
+    monkeypatch.setattr(
+        TumorClassifier,
+        "predict",
+        lambda self, image, use_tta=True: {
+            "predicted_class": "notumor",
+            "confidence": 99.0,
+            "probabilities": {"notumor": 99.0},
+            "metadata": {},
+        },
+    )
+    monkeypatch.setattr(TumorClassifier, "generate_gradcam", lambda self, image: None)
+    app = app_module.create_app()
+    app.config.update(TESTING=True)
+    return app.test_client()
+
+
+@pytest.mark.parametrize("path", ["/api/predict", "/api/explain", "/api/analyze"])
+def test_a_request_with_no_file_is_refused_with_a_code_and_a_sentence(ready_client, path):
+    response = ready_client.post(path, data={}, content_type="multipart/form-data")
+    assert response.status_code == 400
+    assert response.get_json() == {
+        "error": "file_required",
+        "detail": "attach the scan as the multipart field named file",
+    }
+
+
+@pytest.mark.parametrize("path", ["/api/predict", "/api/analyze"])
+def test_an_upload_with_no_filename_is_refused_with_its_own_code(ready_client, path):
+    response = ready_client.post(path, data={"file": (_png(), "")}, content_type="multipart/form-data")
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "file_empty"
+
+
+def test_an_upload_over_the_limit_answers_json_rather_than_flasks_own_page(ready_client):
+    ready_client.application.config["MAX_CONTENT_LENGTH"] = 256
+    response = ready_client.post(
+        "/api/predict", data={"file": (_png(256), "scan.png")}, content_type="multipart/form-data"
+    )
+    assert response.status_code == 413
+    assert response.get_json() == {
+        "error": "upload_too_large",
+        "detail": f"uploads are limited to {app_module.SETTINGS.max_upload_bytes} bytes",
+    }
+    assert "<html" not in response.get_data(as_text=True)
+
+
+def test_an_unknown_path_and_a_wrong_method_are_json_too(ready_client):
+    missing = ready_client.get("/api/does-not-exist")
+    assert missing.status_code == 404
+    assert missing.get_json()["error"] == "not_found"
+
+    wrong_method = ready_client.get("/api/predict")
+    assert wrong_method.status_code == 405
+    assert wrong_method.get_json()["error"] == "method_not_allowed"
+
+
+def test_a_chat_request_with_no_assistant_is_refused_with_a_code(tmp_path, monkeypatch):
+    """Both chatbot constructions are made to fail, which is the server whose assistant was never configured."""
+    from server import chatbot as chatbot_package
+
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("no assistant here")
+
+    monkeypatch.setattr(app_module, "SETTINGS", AppSettings(models_dir=str(tmp_path / "models")))
+    monkeypatch.setattr(chatbot_package, "create_chatbot", unavailable)
+    monkeypatch.setattr(chatbot_package, "AIChatbot", unavailable)
+    app = app_module.create_app()
+    app.config.update(TESTING=True)
+    client = app.test_client()
+
+    response = client.post("/api/chat", json={"message": "hello"})
+    assert response.status_code == 503
+    assert response.get_json() == {
+        "error": "chatbot_unavailable",
+        "detail": "no assistant is configured on this server, so there is nothing to answer with",
+    }
+    status = client.get("/api/chat/status")
+    assert status.get_json()["available"] is False
+    assert status.get_json()["error"] == "chatbot_unavailable"
