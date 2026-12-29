@@ -49,7 +49,9 @@ def test_a_request_with_no_file_is_refused_with_a_code_and_a_sentence(ready_clie
 
 @pytest.mark.parametrize("path", ["/api/predict", "/api/analyze"])
 def test_an_upload_with_no_filename_is_refused_with_its_own_code(ready_client, path):
-    response = ready_client.post(path, data={"file": (_png(), "")}, content_type="multipart/form-data")
+    response = ready_client.post(
+        path, data={"file": (_png(), "")}, content_type="multipart/form-data"
+    )
     assert response.status_code == 400
     assert response.get_json()["error"] == "file_empty"
 
@@ -100,3 +102,10 @@ def test_a_chat_request_with_no_assistant_is_refused_with_a_code(tmp_path, monke
     status = client.get("/api/chat/status")
     assert status.get_json()["available"] is False
     assert status.get_json()["error"] == "chatbot_unavailable"
+
+
+def test_health_says_whether_the_explainability_engine_loaded(ready_client):
+    """A caller that gets a prediction but no explanation should be able to tell that from the health check, rather
+    than from an answer that quietly lacks one."""
+    body = ready_client.get("/api/health").get_json()
+    assert body["explainability_available"] is True
