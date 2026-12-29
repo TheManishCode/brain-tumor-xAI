@@ -102,6 +102,10 @@ class AppSettings:
     max_image_pixels: int = 40_000_000  # a 50 MB file can still decode into gigabytes of pixels
     max_chat_chars: int = 4000  # a question about a scan is a sentence or two, not a document
     max_session_id_chars: int = 128
+    # One loaded model, one forward pass at a time. A second request waits for the first rather than competing for the
+    # same weights, and past this many waiters it is refused with a retry hint instead of being queued indefinitely.
+    max_concurrent_inferences: int = 1
+    max_waiting_inferences: int = 4
     models_dir: str = "models"
     knowledge_base_path: str = "knowledge_base/medical_knowledge.json"
 

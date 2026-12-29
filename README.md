@@ -256,6 +256,11 @@ not_found`, a wrong method is `405 method_not_allowed`, and a server with no ass
 chatbot_unavailable`. Flask answers those itself unless it is told otherwise, and its own pages are HTML, which a client
 parsing JSON cannot read.
 
+One loaded model serves one forward pass at a time: a scan holds an inference slot while it is being classified, and a
+request that arrives when the slot is taken waits only if the queue has room (`max_waiting_inferences`, four by default)
+and is otherwise refused with `503 server_busy` and a `Retry-After` header. A scan does not get faster by being queued,
+and a caller told to retry can decide what to do while one left waiting cannot.
+
 `/api/chat` checks its input the same way: a message that is not a non-empty string is `400 invalid_message`, one longer
 than 4000 characters is `400 message_too_long`, and a `session_id` longer than 128 characters is `400
 invalid_session_id`.

@@ -18,7 +18,9 @@ GET  /api/chat/status   → Chatbot status
 
 import importlib.util
 import logging
+import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -54,6 +56,10 @@ FRAMEWORK_ERROR_CODES = {
     415: "unsupported_media_type",
     500: "server_error",
 }
+
+
+class ServerBusyError(Exception):
+    """No inference slot free: the server already holds as many scans in flight as it will, with no room to wait."""
 
 
 class UploadError(Exception):
@@ -139,6 +145,39 @@ def create_app() -> Flask:
         except Exception as exc2:
             logger.warning("Fallback chatbot also unavailable: %s", exc2)
 
+    # One model, one forward pass at a time. The slot is held only while a scan is being classified, and a request that
+    # cannot get a slot in reasonable time is refused with a retry hint rather than left waiting: a queue that never
+    # drains reads to a caller exactly like a hang.
+    inference_slots = threading.BoundedSemaphore(max(1, SETTINGS.max_concurrent_inferences))
+    waiting_inferences = threading.BoundedSemaphore(max(0, SETTINGS.max_waiting_inferences))
+
+    @contextmanager
+    def inference_slot():
+        """Hold one inference slot, waiting only while there is room in the queue.
+
+        A caller that gets a slot immediately never counts as a waiter, so the waiting limit is a limit on the queue
+        rather than on concurrency: with one slot and no queue, a second scan is refused at once instead of waiting for
+        a pass that has not started.
+        """
+        if inference_slots.acquire(blocking=False):
+            try:
+                yield
+            finally:
+                inference_slots.release()
+            return
+        if not waiting_inferences.acquire(blocking=False):
+            raise ServerBusyError()
+        try:
+            inference_slots.acquire()
+        except BaseException:
+            waiting_inferences.release()
+            raise
+        try:
+            yield
+        finally:
+            inference_slots.release()
+            waiting_inferences.release()
+
     @app.errorhandler(HTTPException)
     def framework_error(error: HTTPException):
         """Answer with the same JSON shape when the refusal comes from Flask rather than from a route.
@@ -152,6 +191,20 @@ def create_app() -> Flask:
         if status == 413:
             detail = f"uploads are limited to {SETTINGS.max_upload_bytes} bytes"
         return jsonify({"error": FRAMEWORK_ERROR_CODES.get(status, "http_error"), "detail": detail}), status
+
+    def server_busy():
+        """503 with a retry hint, for a request that could not get an inference slot.
+
+        A scan is a forward pass through one loaded model, so the work does not get faster by being queued; a caller
+        that is told to retry can decide what to do, and one left waiting cannot.
+        """
+        response = jsonify({
+            "error": "server_busy",
+            "detail": "the server is already classifying as many scans as it will hold at once; retry shortly",
+        })
+        response.status_code = 503
+        response.headers["Retry-After"] = "1"
+        return response
 
     def models_unavailable():
         """503 body used by every route that would otherwise need a model."""
@@ -234,21 +287,25 @@ def create_app() -> Flask:
             use_tta = request.form.get("use_tta", "true").lower() == "true"
             include_gradcam = request.form.get("include_gradcam", "true").lower() == "true"
 
-            result = classifier.predict(image, use_tta=use_tta)
-            response = {"success": True, **result}
+            with inference_slot():
+                result = classifier.predict(image, use_tta=use_tta)
+                response = {"success": True, **result}
 
-            if include_gradcam:
-                try:
-                    gradcam = classifier.generate_gradcam(image)
-                    if gradcam:
-                        response["gradcam"] = gradcam
-                except Exception as grad_err:
-                    logger.warning("GradCAM generation failed: %s", grad_err)
+                if include_gradcam:
+                    try:
+                        gradcam = classifier.generate_gradcam(image)
+                        if gradcam:
+                            response["gradcam"] = gradcam
+                    except Exception as grad_err:
+                        logger.warning("GradCAM generation failed: %s", grad_err)
 
             return jsonify(response)
         except UploadError as exc:
             logger.info("Prediction refused the upload: %s", exc.code)
             return jsonify({"error": exc.code, "detail": exc.message}), exc.status
+        except ServerBusyError:
+            logger.info("Refused a scan: no inference slot free")
+            return server_busy()
         except ModelsNotReadyError as exc:
             logger.error("Prediction refused: %s", exc)
             return models_unavailable()
@@ -273,8 +330,9 @@ def create_app() -> Flask:
 
         try:
             image = _open_scan(file)
-            result = classifier.predict(image, use_tta=True)
-            heatmap = classifier.generate_gradcam(image)
+            with inference_slot():
+                result = classifier.predict(image, use_tta=True)
+                heatmap = classifier.generate_gradcam(image)
             return jsonify({
                 "success": True,
                 "prediction": result["predicted_class"],
@@ -284,6 +342,9 @@ def create_app() -> Flask:
         except UploadError as exc:
             logger.info("Explanation refused the upload: %s", exc.code)
             return jsonify({"error": exc.code, "detail": exc.message}), exc.status
+        except ServerBusyError:
+            logger.info("Refused a scan: no inference slot free")
+            return server_busy()
         except ModelsNotReadyError as exc:
             logger.error("Explanation refused: %s", exc)
             return models_unavailable()
@@ -316,7 +377,8 @@ def create_app() -> Flask:
             image = _open_scan(file)
 
             use_tta = request.form.get("use_tta", "true").lower() == "true"
-            result = classifier.predict(image, use_tta=use_tta)
+            with inference_slot():
+                result = classifier.predict(image, use_tta=use_tta)
 
             response = {
                 "success": True,
@@ -387,6 +449,9 @@ def create_app() -> Flask:
         except UploadError as exc:
             logger.info("Analysis refused the upload: %s", exc.code)
             return jsonify({"error": exc.code, "detail": exc.message}), exc.status
+        except ServerBusyError:
+            logger.info("Refused a scan: no inference slot free")
+            return server_busy()
         except ModelsNotReadyError as exc:
             logger.error("Analysis refused: %s", exc)
             return models_unavailable()
