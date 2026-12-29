@@ -253,6 +253,7 @@ def create_app() -> Flask:
             "models_loaded": classifier.is_ready,
             "num_models": len(classifier.models),
             "device": str(classifier.device),
+            "explainability_available": explainability_available,
         }
         if not classifier.is_ready:
             payload["detail"] = (

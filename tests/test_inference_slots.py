@@ -24,7 +24,11 @@ def busy_client(tmp_path, monkeypatch):
     monkeypatch.setattr(
         app_module,
         "SETTINGS",
-        AppSettings(models_dir=str(tmp_path / "models"), max_concurrent_inferences=1, max_waiting_inferences=0),
+        AppSettings(
+            models_dir=str(tmp_path / "models"),
+            max_concurrent_inferences=1,
+            max_waiting_inferences=0,
+        ),
     )
     monkeypatch.setattr(TumorClassifier, "is_ready", property(lambda self: True))
     started = threading.Event()
@@ -33,7 +37,12 @@ def busy_client(tmp_path, monkeypatch):
     def blocking_predict(self, image, use_tta=True):
         started.set()
         assert release.wait(timeout=10), "the test never released the first scan"
-        return {"predicted_class": "notumor", "confidence": 99.0, "probabilities": {"notumor": 99.0}, "metadata": {}}
+        return {
+            "predicted_class": "notumor",
+            "confidence": 99.0,
+            "probabilities": {"notumor": 99.0},
+            "metadata": {},
+        }
 
     monkeypatch.setattr(TumorClassifier, "predict", blocking_predict)
     monkeypatch.setattr(TumorClassifier, "generate_gradcam", lambda self, image: None)
@@ -47,7 +56,9 @@ def test_a_second_scan_while_the_model_is_busy_is_told_to_retry(busy_client):
     first: list[int] = []
 
     def scan():
-        response = client.post("/api/predict", data={"file": (_png(), "scan.png")}, content_type="multipart/form-data")
+        response = client.post(
+            "/api/predict", data={"file": (_png(), "scan.png")}, content_type="multipart/form-data"
+        )
         first.append(response.status_code)
 
     worker = threading.Thread(target=scan)
@@ -71,6 +82,10 @@ def test_the_slot_is_released_after_a_scan_so_the_next_one_runs(busy_client):
     release.set()  # nothing blocks now: every scan returns immediately
     for _ in range(3):
         assert (
-            client.post("/api/predict", data={"file": (_png(), "scan.png")}, content_type="multipart/form-data").status_code
+            client.post(
+                "/api/predict",
+                data={"file": (_png(), "scan.png")},
+                content_type="multipart/form-data",
+            ).status_code
             == 200
         )

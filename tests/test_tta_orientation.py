@@ -14,7 +14,7 @@ from server.classifier import TumorClassifier
 def _band_scan(size: int = 224, band=(40, 70)) -> Image.Image:
     """Bright horizontal band in the upper third, dark elsewhere."""
     array = np.full((size, size), 20, dtype=np.uint8)
-    array[band[0]:band[1], :] = 220
+    array[band[0] : band[1], :] = 220
     return Image.fromarray(array).convert("RGB")
 
 
@@ -45,9 +45,7 @@ def test_tta_views_keep_the_band_horizontal_and_high(classifier):
         )
         # A small in-plane rotation tilts the band a little; a 90 degree
         # rotation would make whole columns bright and blow this up.
-        assert columns.std() < 0.5, (
-            f"view {index} turned the horizontal band vertical"
-        )
+        assert columns.std() < 0.5, f"view {index} turned the horizontal band vertical"
 
 
 def test_tta_set_is_seven_views(classifier):

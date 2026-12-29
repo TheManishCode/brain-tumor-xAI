@@ -35,15 +35,13 @@ def test_api_refuses_with_only_pointer_checkpoints(tmp_path, monkeypatch):
     models = tmp_path / "models"
     models.mkdir()
     (models / "best_resnet50.pth").write_text(LFS_POINTER)
-    monkeypatch.setattr(
-        app_module, "SETTINGS", AppSettings(models_dir=str(models))
-    )
+    monkeypatch.setattr(app_module, "SETTINGS", AppSettings(models_dir=str(models)))
     client = app_module.create_app().test_client()
 
     buffer = io.BytesIO()
-    Image.fromarray(
-        (np.random.default_rng(0).random((64, 64)) * 255).astype("uint8")
-    ).convert("RGB").save(buffer, format="PNG")
+    Image.fromarray((np.random.default_rng(0).random((64, 64)) * 255).astype("uint8")).convert(
+        "RGB"
+    ).save(buffer, format="PNG")
     buffer.seek(0)
 
     response = client.post(

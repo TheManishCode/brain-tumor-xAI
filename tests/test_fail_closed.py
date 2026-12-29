@@ -78,9 +78,7 @@ def test_predict_still_works_when_a_model_is_loaded(tmp_path):
 # ---------------------------------------------------------------------------
 @pytest.fixture
 def client_without_models(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        app_module, "SETTINGS", AppSettings(models_dir=str(tmp_path / "models"))
-    )
+    monkeypatch.setattr(app_module, "SETTINGS", AppSettings(models_dir=str(tmp_path / "models")))
     app = app_module.create_app()
     app.config.update(TESTING=True)
     return app.test_client()

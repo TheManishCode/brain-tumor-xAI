@@ -41,7 +41,9 @@ def ready_client(tmp_path, monkeypatch):
 @pytest.mark.parametrize("path", ["/api/predict", "/api/explain", "/api/analyze"])
 def test_a_file_that_is_not_an_image_is_refused_with_one_sentence(ready_client, path):
     response = ready_client.post(
-        path, data={"file": (io.BytesIO(b"not an image at all"), "scan.png")}, content_type="multipart/form-data"
+        path,
+        data={"file": (io.BytesIO(b"not an image at all"), "scan.png")},
+        content_type="multipart/form-data",
     )
     assert response.status_code == 400
     body = response.get_json()
@@ -123,13 +125,17 @@ def test_an_overlong_chat_message_is_refused_with_the_limit(chat_client):
 
 
 def test_an_overlong_session_id_is_refused(chat_client):
-    response = chat_client.post("/api/chat", json={"message": "when is it?", "session_id": "s" * 200})
+    response = chat_client.post(
+        "/api/chat", json={"message": "when is it?", "session_id": "s" * 200}
+    )
     assert response.status_code == 400
     assert response.get_json()["error"] == "invalid_session_id"
 
 
 def test_a_normal_question_still_reaches_the_chatbot(chat_client):
-    response = chat_client.post("/api/chat", json={"message": "how long do you hold seats?", "session_id": "abc"})
+    response = chat_client.post(
+        "/api/chat", json={"message": "how long do you hold seats?", "session_id": "abc"}
+    )
     assert response.status_code == 200
     assert response.get_json()["answer"] == "echo: how long do you hold seats?"
 
