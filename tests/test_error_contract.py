@@ -123,3 +123,18 @@ def test_a_form_flag_that_is_not_a_boolean_is_refused_rather_than_read_as_false(
     body = response.get_json()
     assert body["error"] == "invalid_flag"
     assert "use_tta" in body["detail"]
+
+
+def test_an_analysis_payload_that_is_not_an_object_is_refused(ready_client):
+    """`analysis` is the analysis result the question is about; a string is a client bug, and passing it through means
+    the assistant answers a different question than the caller thinks it asked."""
+    refused = ready_client.post(
+        "/api/chat", json={"message": "what does this mean?", "analysis": "not-an-object"}
+    )
+    assert refused.status_code == 400
+    assert refused.get_json()["error"] == "invalid_analysis"
+
+    accepted = ready_client.post(
+        "/api/chat", json={"message": "what does this mean?", "analysis": {"class": "glioma"}}
+    )
+    assert accepted.status_code != 400
