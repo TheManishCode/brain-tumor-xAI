@@ -110,6 +110,30 @@ def _bad_body():
     }), 400
 
 
+def _analysis_from(data: dict):
+    """The analysis object a body carries, or the refusal to answer with.
+
+    The analysis is copied into the assistant's context, so it is bounded the same way a message is. Both routes that
+    take one go through here: when the bound lived in the chat route alone, the suggestion route took the same object
+    with no limit at all.
+    """
+    analysis = data.get("analysis", None)
+    if analysis is None:
+        return None, None
+    if not isinstance(analysis, dict):
+        return None, (jsonify({
+            "success": False, "error": "invalid_analysis",
+            "detail": "analysis must be the analysis result object, or left out",
+        }), 400)
+    if len(json.dumps(analysis)) > SETTINGS.max_analysis_chars:
+        return None, (jsonify({
+            "success": False,
+            "error": "analysis_too_large",
+            "detail": f"analysis is limited to {SETTINGS.max_analysis_chars} characters of JSON",
+        }), 400)
+    return analysis, None
+
+
 def _open_scan(file) -> Image.Image:
     """Decode an upload into an image, refusing what a scanner would not produce.
 
@@ -534,18 +558,9 @@ def create_app() -> Flask:
                 "success": False, "error": "invalid_session_id",
                 "detail": f"session_id must be a non-empty string of at most {SETTINGS.max_session_id_chars} characters",
             }), 400
-        analysis_context = data.get("analysis", None)
-        if analysis_context is not None and not isinstance(analysis_context, dict):
-            return jsonify({
-                "success": False, "error": "invalid_analysis",
-                "detail": "analysis must be the analysis result object, or left out",
-            }), 400
-        if analysis_context is not None and len(json.dumps(analysis_context)) > SETTINGS.max_analysis_chars:
-            return jsonify({
-                "success": False,
-                "error": "analysis_too_large",
-                "detail": f"analysis is limited to {SETTINGS.max_analysis_chars} characters of JSON",
-            }), 400
+        analysis_context, refusal = _analysis_from(data)
+        if refusal is not None:
+            return refusal
 
         try:
             response = chatbot.chat(message, session_id, analysis_context)  # type: ignore[union-attr]
@@ -567,12 +582,9 @@ def create_app() -> Flask:
         data = _object_body()
         if data is None:
             return _bad_body()
-        analysis = data.get("analysis", None)
-        if analysis is not None and not isinstance(analysis, dict):
-            return jsonify({
-                "success": False, "error": "invalid_analysis",
-                "detail": "analysis must be the analysis result object, or left out",
-            }), 400
+        analysis, refusal = _analysis_from(data)
+        if refusal is not None:
+            return refusal
 
         if hasattr(chatbot, "get_suggestions"):
             return jsonify({"suggestions": chatbot.get_suggestions(analysis)})  # type: ignore[union-attr]
