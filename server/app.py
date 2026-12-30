@@ -293,6 +293,8 @@ def create_app() -> Flask:
             "num_models": len(classifier.models),
             "device": str(classifier.device),
             "explainability_available": explainability_available,
+            "max_concurrent_inferences": SETTINGS.max_concurrent_inferences,
+            "max_waiting_inferences": SETTINGS.max_waiting_inferences,
         }
         if not classifier.is_ready:
             payload["detail"] = (

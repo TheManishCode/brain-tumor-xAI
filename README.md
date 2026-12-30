@@ -256,6 +256,9 @@ not_found`, a wrong method is `405 method_not_allowed`, and a server with no ass
 chatbot_unavailable`. Flask answers those itself unless it is told otherwise, and its own pages are HTML, which a client
 parsing JSON cannot read.
 
+`/api/health` reports `max_concurrent_inferences` and `max_waiting_inferences` alongside the model state, because those
+limits decide whether a burst of scans is queued or refused.
+
 One loaded model serves one forward pass at a time: a scan holds an inference slot while it is being classified, and a
 request that arrives when the slot is taken waits only if the queue has room (`max_waiting_inferences`, four by default)
 and is otherwise refused with `503 server_busy` and a `Retry-After` header. A scan does not get faster by being queued,
