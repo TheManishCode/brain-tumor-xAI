@@ -370,8 +370,9 @@ def create_app() -> Flask:
 
         try:
             image = _open_scan(file)
+            use_tta = _flag(request.form, "use_tta", default=True)
             with inference_slot():
-                result = classifier.predict(image, use_tta=True)
+                result = classifier.predict(image, use_tta=use_tta)
                 heatmap = classifier.generate_gradcam(image)
             return jsonify({
                 "success": True,
