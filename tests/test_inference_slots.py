@@ -89,3 +89,35 @@ def test_the_slot_is_released_after_a_scan_so_the_next_one_runs(busy_client):
             ).status_code
             == 200
         )
+
+
+def test_explain_honours_the_use_tta_flag_instead_of_always_using_it(tmp_path, monkeypatch):
+    """A caller that asks for a single pass was given test-time augmentation anyway, and nothing said so."""
+    seen: dict[str, bool] = {}
+    monkeypatch.setattr(app_module, "SETTINGS", AppSettings(models_dir=str(tmp_path / "models")))
+    monkeypatch.setattr(TumorClassifier, "is_ready", property(lambda self: True))
+
+    def record(self, image, use_tta=True):
+        seen["use_tta"] = use_tta
+        return {
+            "predicted_class": "notumor",
+            "confidence": 99.0,
+            "probabilities": {"notumor": 99.0},
+            "metadata": {},
+        }
+
+    monkeypatch.setattr(TumorClassifier, "predict", record)
+    monkeypatch.setattr(TumorClassifier, "generate_gradcam", lambda self, image: None)
+    app = app_module.create_app()
+    app.config.update(TESTING=True)
+    client = app.test_client()
+
+    assert (
+        client.post(
+            "/api/explain",
+            data={"file": (_png(), "scan.png"), "use_tta": "false"},
+            content_type="multipart/form-data",
+        ).status_code
+        == 200
+    )
+    assert seen["use_tta"] is False
