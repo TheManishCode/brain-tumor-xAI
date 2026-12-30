@@ -92,6 +92,23 @@ def _flag(form, name: str, *, default: bool) -> bool:
     raise UploadError(400, "invalid_flag", f"{name} must be true or false, not {raw.strip()!r}")
 
 
+def _object_body() -> dict | None:
+    """The JSON body when it is an object, and None when it is anything else.
+
+    `request.get_json() or {}` reads as tolerant and is not: a list or a string is truthy, so `data.get` raises
+    AttributeError and the caller gets a 500 for a request it could have fixed.
+    """
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else None
+
+
+def _bad_body():
+    return jsonify({
+        "error": "bad_request",
+        "detail": "the request body must be a JSON object",
+    }), 400
+
+
 def _open_scan(file) -> Image.Image:
     """Decode an upload into an image, refusing what a scanner would not produce.
 
@@ -537,7 +554,9 @@ def create_app() -> Flask:
                 "detail": "no assistant is configured on this server, so there is nothing to answer with",
             }), 503
 
-        data = request.get_json() or {}
+        data = _object_body()
+        if data is None:
+            return _bad_body()
         analysis = data.get("analysis", None)
         if analysis is not None and not isinstance(analysis, dict):
             return jsonify({
@@ -577,7 +596,9 @@ def create_app() -> Flask:
                 "error": "chatbot_unavailable",
                 "detail": "no assistant is configured on this server, so there is nothing to answer with",
             }), 503
-        data = request.get_json() or {}
+        data = _object_body()
+        if data is None:
+            return _bad_body()
         session_id = data.get("session_id", "default")
         if (
             not isinstance(session_id, str)
