@@ -109,3 +109,17 @@ def test_health_says_whether_the_explainability_engine_loaded(ready_client):
     than from an answer that quietly lacks one."""
     body = ready_client.get("/api/health").get_json()
     assert body["explainability_available"] is True
+
+
+@pytest.mark.parametrize("path", ["/api/predict", "/api/analyze"])
+def test_a_form_flag_that_is_not_a_boolean_is_refused_rather_than_read_as_false(ready_client, path):
+    """A typo in a form field used to switch the feature off silently, which looks like the model decided not to use it."""
+    response = ready_client.post(
+        path,
+        data={"file": (_png(), "scan.png"), "use_tta": "maybe"},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 400
+    body = response.get_json()
+    assert body["error"] == "invalid_flag"
+    assert "use_tta" in body["detail"]
