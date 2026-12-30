@@ -579,6 +579,15 @@ def create_app() -> Flask:
             }), 503
         data = request.get_json() or {}
         session_id = data.get("session_id", "default")
+        if (
+            not isinstance(session_id, str)
+            or not session_id
+            or len(session_id) > SETTINGS.max_session_id_chars
+        ):
+            return jsonify({
+                "error": "invalid_session_id",
+                "detail": f"session_id must be a non-empty string of at most {SETTINGS.max_session_id_chars} characters",
+            }), 400
         chatbot.clear_session(session_id)  # type: ignore[union-attr]
         return jsonify({"success": True, "message": "Session cleared"})
 
