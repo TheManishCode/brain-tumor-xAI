@@ -47,7 +47,7 @@ def test_a_file_that_is_not_an_image_is_refused_with_one_sentence(ready_client, 
     )
     assert response.status_code == 400
     body = response.get_json()
-    assert body == {"error": "unreadable_image", "detail": "the upload is not a readable image"}
+    assert body == {"success": False, "error": "unreadable_image", "detail": "the upload is not a readable image"}
     assert "cannot identify" not in response.get_data(as_text=True)
 
 

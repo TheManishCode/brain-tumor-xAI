@@ -42,6 +42,7 @@ def test_a_request_with_no_file_is_refused_with_a_code_and_a_sentence(ready_clie
     response = ready_client.post(path, data={}, content_type="multipart/form-data")
     assert response.status_code == 400
     assert response.get_json() == {
+        "success": False,
         "error": "file_required",
         "detail": "attach the scan as the multipart field named file",
     }
@@ -63,6 +64,7 @@ def test_an_upload_over_the_limit_answers_json_rather_than_flasks_own_page(ready
     )
     assert response.status_code == 413
     assert response.get_json() == {
+        "success": False,
         "error": "upload_too_large",
         "detail": f"uploads are limited to {app_module.SETTINGS.max_upload_bytes} bytes",
     }
@@ -96,6 +98,7 @@ def test_a_chat_request_with_no_assistant_is_refused_with_a_code(tmp_path, monke
     response = client.post("/api/chat", json={"message": "hello"})
     assert response.status_code == 503
     assert response.get_json() == {
+        "success": False,
         "error": "chatbot_unavailable",
         "detail": "no assistant is configured on this server, so there is nothing to answer with",
     }

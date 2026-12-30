@@ -249,7 +249,9 @@ model failure returns `500` with a fixed message; the decoder's or the model's o
 An explanation that fails inside `/api/analyze` returns `explainability_error` with a fixed sentence and the traceback
 goes to the log, so a partially successful analysis is still usable without handing out model paths.
 
-Every refusal carries two keys: `error`, a code a client can branch on, and `detail`, one sentence a person can read.
+Every refusal carries three keys: `success: false`, `error`, a code a client can branch on, and `detail`, one sentence
+a person can read. A successful answer already carried `success: true`, so a client can branch on that one key instead of
+guessing whether a body is a result or a refusal.
 That includes the refusals no route sees: a request with no `file` field is `400 file_required`, an upload with no
 filename is `400 file_empty`, a body over `MAX_CONTENT_LENGTH` is `413 upload_too_large`, an unknown path is `404
 not_found`, a wrong method is `405 method_not_allowed`, and a server with no assistant configured answers `503

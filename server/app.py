@@ -104,7 +104,7 @@ def _object_body() -> dict | None:
 
 def _bad_body():
     return jsonify({
-        "error": "bad_request",
+        "success": False, "error": "bad_request",
         "detail": "the request body must be a JSON object",
     }), 400
 
@@ -229,7 +229,7 @@ def create_app() -> Flask:
         detail = error.description
         if status == 413:
             detail = f"uploads are limited to {SETTINGS.max_upload_bytes} bytes"
-        return jsonify({"error": FRAMEWORK_ERROR_CODES.get(status, "http_error"), "detail": detail}), status
+        return jsonify({"success": False, "error": FRAMEWORK_ERROR_CODES.get(status, "http_error"), "detail": detail}), status
 
     def server_busy():
         """503 with a retry hint, for a request that could not get an inference slot.
@@ -238,7 +238,7 @@ def create_app() -> Flask:
         that is told to retry can decide what to do, and one left waiting cannot.
         """
         response = jsonify({
-            "error": "server_busy",
+            "success": False, "error": "server_busy",
             "detail": "the server is already classifying as many scans as it will hold at once; retry shortly",
         })
         response.status_code = 503
@@ -311,13 +311,13 @@ def create_app() -> Flask:
     def predict():
         if "file" not in request.files:
             return jsonify({
-                "error": "file_required",
+                "success": False, "error": "file_required",
                 "detail": "attach the scan as the multipart field named file",
             }), 400
         file = request.files["file"]
         if file.filename == "":
             return jsonify({
-                "error": "file_empty",
+                "success": False, "error": "file_empty",
                 "detail": "the uploaded file has no name, so there is nothing to read",
             }), 400
 
@@ -344,7 +344,7 @@ def create_app() -> Flask:
             return jsonify(response)
         except UploadError as exc:
             logger.info("Prediction refused the upload: %s", exc.code)
-            return jsonify({"error": exc.code, "detail": exc.message}), exc.status
+            return jsonify({"success": False, "error": exc.code, "detail": exc.message}), exc.status
         except ServerBusyError:
             logger.info("Refused a scan: no inference slot free")
             return server_busy()
@@ -353,7 +353,7 @@ def create_app() -> Flask:
             return models_unavailable()
         except Exception:
             logger.exception("Prediction failed")
-            return jsonify({"error": "prediction_failed", "detail": "the model could not finish this scan"}), 500
+            return jsonify({"success": False, "error": "prediction_failed", "detail": "the model could not finish this scan"}), 500
 
     # ------------------------------------------------------------------
     # Routes: Explain (simple Grad-CAM)
@@ -362,7 +362,7 @@ def create_app() -> Flask:
     def explain():
         if "file" not in request.files:
             return jsonify({
-                "error": "file_required",
+                "success": False, "error": "file_required",
                 "detail": "attach the scan as the multipart field named file",
             }), 400
         file = request.files["file"]
@@ -384,7 +384,7 @@ def create_app() -> Flask:
             })
         except UploadError as exc:
             logger.info("Explanation refused the upload: %s", exc.code)
-            return jsonify({"error": exc.code, "detail": exc.message}), exc.status
+            return jsonify({"success": False, "error": exc.code, "detail": exc.message}), exc.status
         except ServerBusyError:
             logger.info("Refused a scan: no inference slot free")
             return server_busy()
@@ -393,7 +393,7 @@ def create_app() -> Flask:
             return models_unavailable()
         except Exception:
             logger.exception("Explanation failed")
-            return jsonify({"error": "explanation_failed", "detail": "the explanation could not be produced"}), 500
+            return jsonify({"success": False, "error": "explanation_failed", "detail": "the explanation could not be produced"}), 500
 
     # ------------------------------------------------------------------
     # Routes: Advanced Explainability
@@ -402,13 +402,13 @@ def create_app() -> Flask:
     def analyze_with_explainability():
         if "file" not in request.files:
             return jsonify({
-                "error": "file_required",
+                "success": False, "error": "file_required",
                 "detail": "attach the scan as the multipart field named file",
             }), 400
         file = request.files["file"]
         if file.filename == "":
             return jsonify({
-                "error": "file_empty",
+                "success": False, "error": "file_empty",
                 "detail": "the uploaded file has no name, so there is nothing to read",
             }), 400
 
@@ -489,7 +489,7 @@ def create_app() -> Flask:
             return jsonify(response)
         except UploadError as exc:
             logger.info("Analysis refused the upload: %s", exc.code)
-            return jsonify({"error": exc.code, "detail": exc.message}), exc.status
+            return jsonify({"success": False, "error": exc.code, "detail": exc.message}), exc.status
         except ServerBusyError:
             logger.info("Refused a scan: no inference slot free")
             return server_busy()
@@ -498,7 +498,7 @@ def create_app() -> Flask:
             return models_unavailable()
         except Exception:
             logger.exception("Analysis failed")
-            return jsonify({"error": "analysis_failed", "detail": "the analysis could not be completed"}), 500
+            return jsonify({"success": False, "error": "analysis_failed", "detail": "the analysis could not be completed"}), 500
 
     # ------------------------------------------------------------------
     # Routes: AI Chatbot
@@ -507,20 +507,20 @@ def create_app() -> Flask:
     def chat():
         if not chatbot_available:
             return jsonify({
-                "error": "chatbot_unavailable",
+                "success": False, "error": "chatbot_unavailable",
                 "detail": "no assistant is configured on this server, so there is nothing to answer with",
             }), 503
 
         data = request.get_json(silent=True)
         if not isinstance(data, dict) or "message" not in data:
-            return jsonify({"error": "message_required", "detail": "send {\"message\": \"...\"}"}), 400
+            return jsonify({"success": False, "error": "message_required", "detail": "send {\"message\": \"...\"}"}), 400
 
         message = data["message"]
         if not isinstance(message, str) or not message.strip():
-            return jsonify({"error": "invalid_message", "detail": "message must be a non-empty string"}), 400
+            return jsonify({"success": False, "error": "invalid_message", "detail": "message must be a non-empty string"}), 400
         if len(message) > SETTINGS.max_chat_chars:
             return jsonify({
-                "error": "message_too_long",
+                "success": False, "error": "message_too_long",
                 "detail": f"messages are limited to {SETTINGS.max_chat_chars} characters",
             }), 400
         session_id = data.get("session_id", "default")
@@ -530,13 +530,13 @@ def create_app() -> Flask:
             or len(session_id) > SETTINGS.max_session_id_chars
         ):
             return jsonify({
-                "error": "invalid_session_id",
+                "success": False, "error": "invalid_session_id",
                 "detail": f"session_id must be a non-empty string of at most {SETTINGS.max_session_id_chars} characters",
             }), 400
         analysis_context = data.get("analysis", None)
         if analysis_context is not None and not isinstance(analysis_context, dict):
             return jsonify({
-                "error": "invalid_analysis",
+                "success": False, "error": "invalid_analysis",
                 "detail": "analysis must be the analysis result object, or left out",
             }), 400
 
@@ -547,13 +547,13 @@ def create_app() -> Flask:
             return jsonify(response)
         except Exception:
             logger.exception("Chat failed")
-            return jsonify({"error": "chat_failed", "detail": "the assistant could not answer that"}), 500
+            return jsonify({"success": False, "error": "chat_failed", "detail": "the assistant could not answer that"}), 500
 
     @app.route("/api/chat/suggestions", methods=["POST"])
     def chat_suggestions():
         if not chatbot_available:
             return jsonify({
-                "error": "chatbot_unavailable",
+                "success": False, "error": "chatbot_unavailable",
                 "detail": "no assistant is configured on this server, so there is nothing to answer with",
             }), 503
 
@@ -563,7 +563,7 @@ def create_app() -> Flask:
         analysis = data.get("analysis", None)
         if analysis is not None and not isinstance(analysis, dict):
             return jsonify({
-                "error": "invalid_analysis",
+                "success": False, "error": "invalid_analysis",
                 "detail": "analysis must be the analysis result object, or left out",
             }), 400
 
@@ -596,7 +596,7 @@ def create_app() -> Flask:
     def clear_chat():
         if not chatbot_available:
             return jsonify({
-                "error": "chatbot_unavailable",
+                "success": False, "error": "chatbot_unavailable",
                 "detail": "no assistant is configured on this server, so there is nothing to answer with",
             }), 503
         data = _object_body()
@@ -609,7 +609,7 @@ def create_app() -> Flask:
             or len(session_id) > SETTINGS.max_session_id_chars
         ):
             return jsonify({
-                "error": "invalid_session_id",
+                "success": False, "error": "invalid_session_id",
                 "detail": f"session_id must be a non-empty string of at most {SETTINGS.max_session_id_chars} characters",
             }), 400
         chatbot.clear_session(session_id)  # type: ignore[union-attr]
