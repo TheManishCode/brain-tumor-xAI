@@ -200,3 +200,15 @@ def test_an_analysis_payload_bigger_than_the_limit_is_refused(ready_client):
     )
     assert response.status_code == 400
     assert response.get_json()["error"] == "analysis_too_large"
+
+
+def test_the_suggestion_route_bounds_the_analysis_it_is_given_too(ready_client):
+    """The chat route refuses an analysis bigger than the limit; suggestions passed the same object straight to the
+    assistant, so the one route with a bound was the one a caller could route around."""
+    huge = {"prediction": {"display_name": "glioma"}, "notes": "x" * 40_000}
+    response = ready_client.post("/api/chat/suggestions", json={"analysis": huge})
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "analysis_too_large"
+    assert ready_client.post(
+        "/api/chat/suggestions", json={"analysis": {"prediction": {"display_name": "glioma"}}}
+    ).status_code == 200
