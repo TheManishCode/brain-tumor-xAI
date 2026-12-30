@@ -138,3 +138,13 @@ def test_an_analysis_payload_that_is_not_an_object_is_refused(ready_client):
         "/api/chat", json={"message": "what does this mean?", "analysis": {"class": "glioma"}}
     )
     assert accepted.status_code != 400
+
+
+def test_clearing_a_session_validates_the_session_id_like_the_chat_route_does(ready_client):
+    """The chat route refuses a session_id that is not a short string; clear accepted anything and handed it to the
+    assistant, so a bad id was discovered later, somewhere else."""
+    refused = ready_client.post("/api/chat/clear", json={"session_id": 12345})
+    assert refused.status_code == 400
+    assert refused.get_json()["error"] == "invalid_session_id"
+
+    assert ready_client.post("/api/chat/clear", json={"session_id": "abc"}).status_code != 400
