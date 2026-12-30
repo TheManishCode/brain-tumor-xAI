@@ -163,3 +163,27 @@ def test_health_reports_how_many_scans_the_server_will_hold_at_once(ready_client
     body = ready_client.get("/api/health").get_json()
     assert body["max_concurrent_inferences"] == app_module.SETTINGS.max_concurrent_inferences
     assert body["max_waiting_inferences"] == app_module.SETTINGS.max_waiting_inferences
+
+
+def test_every_error_body_carries_success_false(ready_client):
+    """A result says `success: true`; an error that says nothing leaves a client branching on a key that is not there."""
+    bodies = [
+        ready_client.post("/api/predict", data={}, content_type="multipart/form-data").get_json(),
+        ready_client.post(
+            "/api/predict",
+            data={"file": (io.BytesIO(b"nope"), "x.png")},
+            content_type="multipart/form-data",
+        ).get_json(),
+        ready_client.post(
+            "/api/chat", json={"message": "hi", "analysis": "not-an-object"}
+        ).get_json(),
+        ready_client.post("/api/chat/suggestions", json=[1, 2]).get_json(),
+        ready_client.get("/api/does-not-exist").get_json(),
+    ]
+    assert all(body["success"] is False for body in bodies), bodies
+    assert (
+        ready_client.post(
+            "/api/predict", data={"file": (_png(), "scan.png")}, content_type="multipart/form-data"
+        ).get_json()["success"]
+        is True
+    )
