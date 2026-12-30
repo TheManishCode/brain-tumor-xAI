@@ -17,6 +17,7 @@ GET  /api/chat/status   → Chatbot status
 """
 
 import importlib.util
+import json
 import logging
 import threading
 import time
@@ -538,6 +539,12 @@ def create_app() -> Flask:
             return jsonify({
                 "success": False, "error": "invalid_analysis",
                 "detail": "analysis must be the analysis result object, or left out",
+            }), 400
+        if analysis_context is not None and len(json.dumps(analysis_context)) > SETTINGS.max_analysis_chars:
+            return jsonify({
+                "success": False,
+                "error": "analysis_too_large",
+                "detail": f"analysis is limited to {SETTINGS.max_analysis_chars} characters of JSON",
             }), 400
 
         try:

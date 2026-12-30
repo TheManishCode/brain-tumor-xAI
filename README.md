@@ -272,7 +272,8 @@ used to be read as `value == "true"`, which turned a typo into a feature silentl
 
 `analysis` on `/api/chat` and `/api/chat/suggestions` must be the analysis result object when it is sent at all; a
 string or a list is `400 invalid_analysis`, because passing it through means the assistant answers a different question
-than the caller thinks it asked.
+than the caller thinks it asked. It is also bounded: more than 20,000 characters of JSON is `400 analysis_too_large`,
+since the analysis is copied into the assistant's context and an unbounded one is an unbounded prompt.
 
 `/api/chat` checks its input the same way: a message that is not a non-empty string is `400 invalid_message`, one longer
 than 4000 characters is `400 message_too_long`, and a `session_id` longer than 128 characters is `400
