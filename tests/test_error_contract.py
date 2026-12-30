@@ -156,3 +156,10 @@ def test_a_json_body_that_is_not_an_object_is_a_400_and_not_a_crash(ready_client
     response = ready_client.post(path, json=[1, 2, 3])
     assert response.status_code == 400
     assert response.get_json()["error"] == "bad_request"
+
+
+def test_health_reports_how_many_scans_the_server_will_hold_at_once(ready_client):
+    """The slot limits decide whether a burst of scans is queued or refused, so an operator needs them from health."""
+    body = ready_client.get("/api/health").get_json()
+    assert body["max_concurrent_inferences"] == app_module.SETTINGS.max_concurrent_inferences
+    assert body["max_waiting_inferences"] == app_module.SETTINGS.max_waiting_inferences
