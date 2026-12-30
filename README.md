@@ -261,6 +261,10 @@ request that arrives when the slot is taken waits only if the queue has room (`m
 and is otherwise refused with `503 server_busy` and a `Retry-After` header. A scan does not get faster by being queued,
 and a caller told to retry can decide what to do while one left waiting cannot.
 
+The form flags on `/api/predict` and `/api/analyze` (`use_tta`, `include_gradcam`, `include_explainability`) accept
+`true`/`false`, `1`/`0`, `yes`/`no` or `on`/`off`, in any case; anything else is `400 invalid_flag` naming the field. They
+used to be read as `value == "true"`, which turned a typo into a feature silently switching itself off.
+
 `/api/chat` checks its input the same way: a message that is not a non-empty string is `400 invalid_message`, one longer
 than 4000 characters is `400 message_too_long`, and a `session_id` longer than 128 characters is `400
 invalid_session_id`.

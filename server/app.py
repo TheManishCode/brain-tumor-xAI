@@ -70,6 +70,28 @@ class UploadError(Exception):
         self.status, self.code, self.message = status, code, message
 
 
+TRUTHY = frozenset({"true", "1", "yes", "on"})
+FALSY = frozenset({"false", "0", "no", "off"})
+
+
+def _flag(form, name: str, *, default: bool) -> bool:
+    """One boolean form field, refusing a value that is not a boolean.
+
+    The old reading was ``value == "true"``, which quietly treated every other string - a typo, an empty field, a
+    capitalised ``True`` - as false. A feature that silently switches itself off looks like the model decided not to use
+    it, so an unreadable value is a 400 naming the field instead.
+    """
+    raw = form.get(name)
+    if raw is None:
+        return default
+    value = raw.strip().lower()
+    if value in TRUTHY:
+        return True
+    if value in FALSY:
+        return False
+    raise UploadError(400, "invalid_flag", f"{name} must be true or false, not {raw.strip()!r}")
+
+
 def _open_scan(file) -> Image.Image:
     """Decode an upload into an image, refusing what a scanner would not produce.
 
@@ -285,8 +307,8 @@ def create_app() -> Flask:
 
         try:
             image = _open_scan(file)
-            use_tta = request.form.get("use_tta", "true").lower() == "true"
-            include_gradcam = request.form.get("include_gradcam", "true").lower() == "true"
+            use_tta = _flag(request.form, "use_tta", default=True)
+            include_gradcam = _flag(request.form, "include_gradcam", default=True)
 
             with inference_slot():
                 result = classifier.predict(image, use_tta=use_tta)
@@ -377,7 +399,7 @@ def create_app() -> Flask:
             start_time = time.time()
             image = _open_scan(file)
 
-            use_tta = request.form.get("use_tta", "true").lower() == "true"
+            use_tta = _flag(request.form, "use_tta", default=True)
             with inference_slot():
                 result = classifier.predict(image, use_tta=use_tta)
 
@@ -392,9 +414,7 @@ def create_app() -> Flask:
                 "processing_time": time.time() - start_time,
             }
 
-            include_xai = (
-                request.form.get("include_explainability", "true").lower() == "true"
-            )
+            include_xai = _flag(request.form, "include_explainability", default=True)
 
             if include_xai and explainability_available and classifier.is_ready:
                 try:
