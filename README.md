@@ -265,6 +265,10 @@ The form flags on `/api/predict` and `/api/analyze` (`use_tta`, `include_gradcam
 `true`/`false`, `1`/`0`, `yes`/`no` or `on`/`off`, in any case; anything else is `400 invalid_flag` naming the field. They
 used to be read as `value == "true"`, which turned a typo into a feature silently switching itself off.
 
+`analysis` on `/api/chat` and `/api/chat/suggestions` must be the analysis result object when it is sent at all; a
+string or a list is `400 invalid_analysis`, because passing it through means the assistant answers a different question
+than the caller thinks it asked.
+
 `/api/chat` checks its input the same way: a message that is not a non-empty string is `400 invalid_message`, one longer
 than 4000 characters is `400 message_too_long`, and a `session_id` longer than 128 characters is `400
 invalid_session_id`.

@@ -514,6 +514,11 @@ def create_app() -> Flask:
                 "detail": f"session_id must be a non-empty string of at most {SETTINGS.max_session_id_chars} characters",
             }), 400
         analysis_context = data.get("analysis", None)
+        if analysis_context is not None and not isinstance(analysis_context, dict):
+            return jsonify({
+                "error": "invalid_analysis",
+                "detail": "analysis must be the analysis result object, or left out",
+            }), 400
 
         try:
             response = chatbot.chat(message, session_id, analysis_context)  # type: ignore[union-attr]
@@ -534,6 +539,11 @@ def create_app() -> Flask:
 
         data = request.get_json() or {}
         analysis = data.get("analysis", None)
+        if analysis is not None and not isinstance(analysis, dict):
+            return jsonify({
+                "error": "invalid_analysis",
+                "detail": "analysis must be the analysis result object, or left out",
+            }), 400
 
         if hasattr(chatbot, "get_suggestions"):
             return jsonify({"suggestions": chatbot.get_suggestions(analysis)})  # type: ignore[union-attr]
