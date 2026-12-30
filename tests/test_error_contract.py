@@ -190,3 +190,13 @@ def test_every_error_body_carries_success_false(ready_client):
         ).get_json()["success"]
         is True
     )
+
+
+def test_an_analysis_payload_bigger_than_the_limit_is_refused(ready_client):
+    """The analysis is copied into the assistant's context, so an unbounded one is an unbounded prompt."""
+    huge = {"prediction": {"display_name": "glioma"}, "notes": "x" * 40_000}
+    response = ready_client.post(
+        "/api/chat", json={"message": "what does this mean?", "analysis": huge}
+    )
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "analysis_too_large"
