@@ -148,3 +148,11 @@ def test_clearing_a_session_validates_the_session_id_like_the_chat_route_does(re
     assert refused.get_json()["error"] == "invalid_session_id"
 
     assert ready_client.post("/api/chat/clear", json={"session_id": "abc"}).status_code != 400
+
+
+@pytest.mark.parametrize("path", ["/api/chat/suggestions", "/api/chat/clear"])
+def test_a_json_body_that_is_not_an_object_is_a_400_and_not_a_crash(ready_client, path):
+    """A list or a string as the body reached `data.get` and raised, which is a 500 for something the caller can fix."""
+    response = ready_client.post(path, json=[1, 2, 3])
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "bad_request"
