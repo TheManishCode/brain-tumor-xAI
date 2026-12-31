@@ -355,13 +355,14 @@ def create_app() -> Flask:
             return models_unavailable()
 
         try:
+            start_time = time.time()
             image = _open_scan(file)
             use_tta = _flag(request.form, "use_tta", default=True)
             include_gradcam = _flag(request.form, "include_gradcam", default=True)
 
             with inference_slot():
                 result = classifier.predict(image, use_tta=use_tta)
-                response = {"success": True, **result}
+                response = {"success": True, **result, "processing_time": time.time() - start_time}
 
                 if include_gradcam:
                     try:
@@ -411,6 +412,7 @@ def create_app() -> Flask:
             return models_unavailable()
 
         try:
+            start_time = time.time()
             image = _open_scan(file)
             use_tta = _flag(request.form, "use_tta", default=True)
             with inference_slot():
@@ -421,6 +423,7 @@ def create_app() -> Flask:
                 "prediction": result["predicted_class"],
                 "confidence": result["confidence"],
                 "heatmap": heatmap,
+                "processing_time": time.time() - start_time,
             }
             if heatmap is None:
                 # This route exists for the heat map, so a null with no reason reads as a broken client rather than as
