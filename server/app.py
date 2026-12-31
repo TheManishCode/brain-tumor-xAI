@@ -415,12 +415,17 @@ def create_app() -> Flask:
             with inference_slot():
                 result = classifier.predict(image, use_tta=use_tta)
                 heatmap = classifier.generate_gradcam(image)
-            return jsonify({
+            payload = {
                 "success": True,
                 "prediction": result["predicted_class"],
                 "confidence": result["confidence"],
                 "heatmap": heatmap,
-            })
+            }
+            if heatmap is None:
+                # This route exists for the heat map, so a null with no reason reads as a broken client rather than as
+                # a server that cannot draw one.
+                payload["heatmap_error"] = "the model produced no heat map for this scan"
+            return jsonify(payload)
         except UploadError as exc:
             logger.info("Explanation refused the upload: %s", exc.code)
             return jsonify({"success": False, "error": exc.code, "detail": exc.message}), exc.status
