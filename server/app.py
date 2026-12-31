@@ -320,6 +320,8 @@ def create_app() -> Flask:
             "num_models": len(classifier.models),
             "device": str(classifier.device),
             "explainability_available": explainability_available,
+            # Every chat route answers 503 when this is false, so a monitor that only reads health could not see it.
+            "chatbot_available": chatbot_available,
             "max_concurrent_inferences": SETTINGS.max_concurrent_inferences,
             "max_waiting_inferences": SETTINGS.max_waiting_inferences,
         }
