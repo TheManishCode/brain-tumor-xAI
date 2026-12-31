@@ -28,7 +28,7 @@ import numpy as np
 import torch.nn.functional as F
 from flask import Flask, jsonify, request, send_from_directory  # type: ignore[import-not-found]
 from flask_cors import CORS  # type: ignore[import-not-found]
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 from werkzeug.exceptions import HTTPException
 
 from .classifier import ModelsNotReadyError, TumorClassifier
@@ -158,7 +158,9 @@ def _open_scan(file) -> Image.Image:
             "image_too_large",
             f"the image has {image.width * image.height} pixels; the limit is {SETTINGS.max_image_pixels}",
         )
-    return image
+    # A photograph of a scan carries its rotation in EXIF and the decoder hands back the pixels as stored, so the
+    # model would see it on its side. Applied here, at the one place every scan is decoded, rather than in a route.
+    return ImageOps.exif_transpose(image)
 
 
 # ---------------------------------------------------------------------------
