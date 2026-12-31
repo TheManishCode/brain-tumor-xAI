@@ -253,3 +253,24 @@ def test_health_says_when_the_assistant_is_not_configured(tmp_path, monkeypatch)
     body = app.test_client().get("/api/health").get_json()
 
     assert body["chatbot_available"] is False
+
+
+def test_a_prediction_says_when_it_carries_no_heat_map(ready_client, monkeypatch):
+    """Asked for a heat map and given none, with nothing said: the same silence the analysis route had, on the route a
+    client calls most, where the overlay simply never appears."""
+    body = ready_client.post(
+        "/api/predict", data={"file": (_png(), "scan.png")}, content_type="multipart/form-data"
+    ).get_json()
+    assert body["success"] is True
+    assert "gradcam" not in body
+    assert "gradcam_error" in body
+
+    def no_gradients(self, image):
+        raise RuntimeError("no gradients here")
+
+    monkeypatch.setattr(TumorClassifier, "generate_gradcam", no_gradients)
+    failed = ready_client.post(
+        "/api/predict", data={"file": (_png(), "scan.png")}, content_type="multipart/form-data"
+    ).get_json()
+    assert failed["success"] is True
+    assert "gradcam_error" in failed
