@@ -285,3 +285,15 @@ def test_an_upload_with_no_filename_is_refused_the_same_way_on_every_route(ready
     )
     assert response.status_code == 400
     assert response.get_json()["error"] == "file_empty"
+
+
+def test_an_explanation_says_when_it_carries_no_heat_map(ready_client):
+    """This route exists to return a heat map; when the model has none to give it answered `heatmap: null` and nothing
+    else, which reads as a broken client rather than as a server that cannot draw one."""
+    body = ready_client.post(
+        "/api/explain", data={"file": (_png(), "scan.png")}, content_type="multipart/form-data"
+    ).get_json()
+
+    assert body["success"] is True
+    assert body["heatmap"] is None
+    assert "heatmap_error" in body
