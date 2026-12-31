@@ -233,3 +233,23 @@ def test_an_analysis_says_when_the_server_cannot_explain(tmp_path, monkeypatch):
     assert body["success"] is True
     assert "explainability" not in body
     assert "explainability_error" in body
+
+
+def test_health_says_when_the_assistant_is_not_configured(tmp_path, monkeypatch):
+    """A deployment whose assistant could not be built answered 503 on every chat call while /api/health called itself
+    healthy and said nothing about the assistant at all, so a monitor had nothing to watch."""
+    monkeypatch.setattr(app_module, "SETTINGS", AppSettings(models_dir=str(tmp_path / "models")))
+    monkeypatch.setattr(TumorClassifier, "is_ready", property(lambda self: True))
+    from server import chatbot as chatbot_module
+
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("no assistant is configured here")
+
+    monkeypatch.setattr(chatbot_module, "create_chatbot", unavailable, raising=False)
+    monkeypatch.setattr(chatbot_module, "AIChatbot", unavailable, raising=False)
+    app = app_module.create_app()
+    app.config.update(TESTING=True)
+
+    body = app.test_client().get("/api/health").get_json()
+
+    assert body["chatbot_available"] is False
