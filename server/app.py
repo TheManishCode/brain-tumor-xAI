@@ -463,6 +463,10 @@ def create_app() -> Flask:
 
             include_xai = _flag(request.form, "include_explainability", default=True)
 
+            if include_xai and not explainability_available:
+                # Asked for and not given, with no reason: a client cannot tell this from a request that did not ask,
+                # and draws an empty panel where the explanation goes.
+                response["explainability_error"] = "this server has no explainability support"
             if include_xai and explainability_available and classifier.is_ready:
                 try:
                     from .explainability import ExplainabilityEngine
