@@ -309,3 +309,80 @@ def test_a_scan_reports_how_long_it_took_on_every_route_that_runs_one(ready_clie
         assert body["success"] is True
         assert isinstance(body["processing_time"], float)
         assert body["processing_time"] >= 0
+
+
+def test_the_explanation_runs_inside_the_one_inference_slot(tmp_path, monkeypatch):
+    """The slot exists so one forward pass runs at a time. The analysis route took the slot around the prediction and
+    then computed the explanation outside it, and that explanation runs a forward pass per model, so a second scan could
+    run beside it on the same weights."""
+    import threading
+
+    monkeypatch.setattr(
+        app_module,
+        "SETTINGS",
+        AppSettings(models_dir=str(tmp_path / "models"), max_concurrent_inferences=1, max_waiting_inferences=0),
+    )
+    monkeypatch.setattr(TumorClassifier, "is_ready", property(lambda self: True))
+    names = app_module.CLASS_NAMES
+    scores = {name: 100.0 / len(names) for name in names}
+    monkeypatch.setattr(
+        TumorClassifier,
+        "predict",
+        lambda self, image, use_tta=True: {
+            "predicted_class": names[0],
+            "confidence": scores[names[0]],
+            "probabilities": scores,
+            "metadata": {},
+        },
+    )
+    monkeypatch.setattr(TumorClassifier, "generate_gradcam", lambda self, image: None)
+    monkeypatch.setattr(TumorClassifier, "preprocessor", type("P", (), {"preprocess": staticmethod(lambda image: image)})(),
+                        raising=False)
+    monkeypatch.setattr(TumorClassifier, "transform", staticmethod(lambda image: image), raising=False)
+    monkeypatch.setattr(TumorClassifier, "models", {"stub": type("M", (), {
+        "__call__": lambda self, tensor: __import__("numpy").zeros((1, 4)),
+    })()}, raising=False)
+    monkeypatch.setattr(TumorClassifier, "device", "cpu", raising=False)
+
+    inside = threading.Event()
+    release = threading.Event()
+    seen: list[bool] = []
+
+    class SlowEngine:
+        def __init__(self, **kwargs):
+            pass
+
+        def explain(self, **kwargs):
+            seen.append(True)
+            inside.set()
+            release.wait(5)
+            return {"methods": {}}
+
+    monkeypatch.setattr(app_module, "ExplainabilityEngine", SlowEngine, raising=False)
+    import server.explainability as explainability_module
+
+    monkeypatch.setattr(explainability_module, "ExplainabilityEngine", SlowEngine)
+
+    app = app_module.create_app()
+    app.config.update(TESTING=True)
+    first = app.test_client()
+    second = app.test_client()
+
+    result: dict[str, object] = {}
+
+    def analyze():
+        result["response"] = first.post(
+            "/api/analyze", data={"file": (_png(), "scan.png")}, content_type="multipart/form-data"
+        ).status_code
+
+    worker = threading.Thread(target=analyze)
+    worker.start()
+    assert inside.wait(5), "the explanation never ran"
+    busy = second.post(
+        "/api/predict", data={"file": (_png(), "scan.png")}, content_type="multipart/form-data"
+    )
+    release.set()
+    worker.join(5)
+
+    assert busy.status_code == 503, "a second scan ran while the explanation held the weights"
+    assert result["response"] == 200
