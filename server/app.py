@@ -367,8 +367,13 @@ def create_app() -> Flask:
                         gradcam = classifier.generate_gradcam(image)
                         if gradcam:
                             response["gradcam"] = gradcam
+                        else:
+                            # Asked for and not given, with nothing said: a client cannot tell this from a request that
+                            # never asked, and draws no overlay with no reason for it.
+                            response["gradcam_error"] = "the model produced no heat map for this scan"
                     except Exception as grad_err:
                         logger.warning("GradCAM generation failed: %s", grad_err)
+                        response["gradcam_error"] = "the heat map could not be produced"
 
             return jsonify(response)
         except UploadError as exc:
