@@ -297,3 +297,15 @@ def test_an_explanation_says_when_it_carries_no_heat_map(ready_client):
     assert body["success"] is True
     assert body["heatmap"] is None
     assert "heatmap_error" in body
+
+
+def test_a_scan_reports_how_long_it_took_on_every_route_that_runs_one(ready_client):
+    """`/api/analyze` reported `processing_time` and the two routes that answer faster did not, so a client timing the
+    service had to measure around the request instead of reading the answer."""
+    for path in ("/api/predict", "/api/explain"):
+        body = ready_client.post(
+            path, data={"file": (_png(), "scan.png")}, content_type="multipart/form-data"
+        ).get_json()
+        assert body["success"] is True
+        assert isinstance(body["processing_time"], float)
+        assert body["processing_time"] >= 0
