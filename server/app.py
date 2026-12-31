@@ -314,7 +314,9 @@ def create_app() -> Flask:
     def health_check():
         payload = {
             "success": True,
-            "status": "healthy" if classifier.is_ready else "degraded",
+            # The models decide whether a scan works and the assistant decides whether a question does: a service with
+            # one of the two missing answers 503 on half its routes and is not healthy.
+            "status": "healthy" if classifier.is_ready and chatbot_available else "degraded",
             "service": SETTINGS.service_name,
             "version": SETTINGS.version,
             "models_loaded": classifier.is_ready,
