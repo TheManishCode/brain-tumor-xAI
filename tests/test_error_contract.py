@@ -212,3 +212,15 @@ def test_the_suggestion_route_bounds_the_analysis_it_is_given_too(ready_client):
     assert ready_client.post(
         "/api/chat/suggestions", json={"analysis": {"prediction": {"display_name": "glioma"}}}
     ).status_code == 200
+
+
+def test_every_success_body_says_so(ready_client):
+    """An error body carries `success: false` on every route; three success bodies carried no `success` at all, so a
+    client branching on that key read them as undefined rather than as a result."""
+    bodies = [
+        ready_client.get("/api/health").get_json(),
+        ready_client.post("/api/chat/suggestions", json={}).get_json(),
+        ready_client.get("/api/chat/status").get_json(),
+    ]
+    for body in bodies:
+        assert body.get("success") is True, body
