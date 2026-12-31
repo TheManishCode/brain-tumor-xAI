@@ -313,6 +313,7 @@ def create_app() -> Flask:
     @app.route("/api/health", methods=["GET"])
     def health_check():
         payload = {
+            "success": True,
             "status": "healthy" if classifier.is_ready else "degraded",
             "service": SETTINGS.service_name,
             "version": SETTINGS.version,
@@ -610,7 +611,7 @@ def create_app() -> Flask:
             return refusal
 
         if hasattr(chatbot, "get_suggestions"):
-            return jsonify({"suggestions": chatbot.get_suggestions(analysis)})  # type: ignore[union-attr]
+            return jsonify({"success": True, "suggestions": chatbot.get_suggestions(analysis)})  # type: ignore[union-attr]
 
         suggestions = [
             "What is a brain tumor?",
@@ -632,7 +633,7 @@ def create_app() -> Flask:
                     "Explain my analysis results",
                 ]
 
-        return jsonify({"suggestions": suggestions})
+        return jsonify({"success": True, "suggestions": suggestions})
 
     @app.route("/api/chat/clear", methods=["POST"])
     def clear_chat():
@@ -661,6 +662,7 @@ def create_app() -> Flask:
     def chat_status():
         if not chatbot_available:
             return jsonify({
+                "success": True,
                 "available": False,
                 "error": "chatbot_unavailable",
                 "message": "no assistant is configured on this server",
@@ -670,6 +672,7 @@ def create_app() -> Flask:
             getattr(chatbot, "llm", None), "providers", ["local"]
         )
         return jsonify({
+            "success": True,
             "available": True,
             "llm_provider": providers[0] if providers else "local",
             "llm_providers": providers,
