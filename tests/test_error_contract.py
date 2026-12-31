@@ -224,3 +224,26 @@ def test_every_success_body_says_so(ready_client):
     ]
     for body in bodies:
         assert body.get("success") is True, body
+
+
+def test_health_is_degraded_when_the_assistant_is_missing(tmp_path, monkeypatch):
+    """Health answered `status: healthy` with the models loaded and no assistant at all, while every chat route answered
+    503, so a monitor that watched the status saw a healthy service."""
+    from server import chatbot as chatbot_module
+
+    monkeypatch.setattr(app_module, "SETTINGS", AppSettings(models_dir=str(tmp_path / "models")))
+    monkeypatch.setattr(app_module.TumorClassifier, "is_ready", property(lambda self: True))
+
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("no assistant is configured here")
+
+    monkeypatch.setattr(chatbot_module, "create_chatbot", unavailable, raising=False)
+    monkeypatch.setattr(chatbot_module, "AIChatbot", unavailable, raising=False)
+    app = app_module.create_app()
+    app.config.update(TESTING=True)
+
+    body = app.test_client().get("/api/health").get_json()
+
+    assert body["models_loaded"] is True
+    assert body["chatbot_available"] is False
+    assert body["status"] == "degraded"
