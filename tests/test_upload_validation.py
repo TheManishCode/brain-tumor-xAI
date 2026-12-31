@@ -274,3 +274,14 @@ def test_a_prediction_says_when_it_carries_no_heat_map(ready_client, monkeypatch
     ).get_json()
     assert failed["success"] is True
     assert "gradcam_error" in failed
+
+
+@pytest.mark.parametrize("path", ["/api/predict", "/api/explain", "/api/analyze"])
+def test_an_upload_with_no_filename_is_refused_the_same_way_on_every_route(ready_client, path):
+    """`/api/explain` was the one route that skipped the check, so a field with no filename reached the decoder and came
+    back as an unreadable image instead of the file that was never named."""
+    response = ready_client.post(
+        path, data={"file": (io.BytesIO(b"anything"), "")}, content_type="multipart/form-data"
+    )
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "file_empty"
