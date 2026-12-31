@@ -471,72 +471,72 @@ def create_app() -> Flask:
             with inference_slot():
                 result = classifier.predict(image, use_tta=use_tta)
 
-            response = {
-                "success": True,
-                "predicted_class": result["predicted_class"],
-                "metadata": result["metadata"],
-                "confidence": result["confidence"],
-                "probabilities": result["probabilities"],
-                "uncertainty": result.get("uncertainty", 0),
-                "ensemble_info": result.get("ensemble_info", {}),
-                "processing_time": time.time() - start_time,
-            }
+                response = {
+                    "success": True,
+                    "predicted_class": result["predicted_class"],
+                    "metadata": result["metadata"],
+                    "confidence": result["confidence"],
+                    "probabilities": result["probabilities"],
+                    "uncertainty": result.get("uncertainty", 0),
+                    "ensemble_info": result.get("ensemble_info", {}),
+                    "processing_time": time.time() - start_time,
+                }
 
-            include_xai = _flag(request.form, "include_explainability", default=True)
+                include_xai = _flag(request.form, "include_explainability", default=True)
 
-            if include_xai and not explainability_available:
-                # Asked for and not given, with no reason: a client cannot tell this from a request that did not ask,
-                # and draws an empty panel where the explanation goes.
-                response["explainability_error"] = "this server has no explainability support"
-            if include_xai and explainability_available and classifier.is_ready:
-                try:
-                    from .explainability import ExplainabilityEngine
+                if include_xai and not explainability_available:
+                    # Asked for and not given, with no reason: a client cannot tell this from a request that did not ask,
+                    # and draws an empty panel where the explanation goes.
+                    response["explainability_error"] = "this server has no explainability support"
+                if include_xai and explainability_available and classifier.is_ready:
+                    try:
+                        from .explainability import ExplainabilityEngine
 
-                    engine = ExplainabilityEngine(
-                        models=classifier.models,
-                        class_names=CLASS_NAMES,
-                        device=str(classifier.device),
-                        transform=classifier.transform,
-                    )
-
-                    processed_image = classifier.preprocessor.preprocess(image)
-
-                    import torch
-                    model_predictions = {}
-                    for arch_name, model in classifier.models.items():
-                        tensor = (
-                            classifier.transform(processed_image)
-                            .unsqueeze(0)  # type: ignore[union-attr]
-                            .to(classifier.device)
+                        engine = ExplainabilityEngine(
+                            models=classifier.models,
+                            class_names=CLASS_NAMES,
+                            device=str(classifier.device),
+                            transform=classifier.transform,
                         )
-                        with torch.no_grad():
-                            logits = model(tensor)
-                            probs = (
-                                F.softmax(logits, dim=1)[0].cpu().numpy()
+
+                        processed_image = classifier.preprocessor.preprocess(image)
+
+                        import torch
+                        model_predictions = {}
+                        for arch_name, model in classifier.models.items():
+                            tensor = (
+                                classifier.transform(processed_image)
+                                .unsqueeze(0)  # type: ignore[union-attr]
+                                .to(classifier.device)
                             )
-                            model_predictions[arch_name] = probs
+                            with torch.no_grad():
+                                logits = model(tensor)
+                                probs = (
+                                    F.softmax(logits, dim=1)[0].cpu().numpy()
+                                )
+                                model_predictions[arch_name] = probs
 
-                    final_probs = np.array([
-                        result["probabilities"][cls] / 100
-                        for cls in CLASS_NAMES
-                    ])
+                        final_probs = np.array([
+                            result["probabilities"][cls] / 100
+                            for cls in CLASS_NAMES
+                        ])
 
-                    explanation = engine.explain(
-                        image=image,
-                        processed_image=processed_image,
-                        model_predictions=model_predictions,
-                        final_probs=final_probs,
-                        methods=[
-                            "gradcam",
-                            "integrated_gradients",
-                            "saliency",
-                            "lime",
-                        ],
-                    )
-                    response["explainability"] = explanation
-                except Exception:
-                    logger.exception("Explainability failed")
-                    response["explainability_error"] = "the explanation could not be produced"
+                        explanation = engine.explain(
+                            image=image,
+                            processed_image=processed_image,
+                            model_predictions=model_predictions,
+                            final_probs=final_probs,
+                            methods=[
+                                "gradcam",
+                                "integrated_gradients",
+                                "saliency",
+                                "lime",
+                            ],
+                        )
+                        response["explainability"] = explanation
+                    except Exception:
+                        logger.exception("Explainability failed")
+                        response["explainability_error"] = "the explanation could not be produced"
 
             return jsonify(response)
         except UploadError as exc:
