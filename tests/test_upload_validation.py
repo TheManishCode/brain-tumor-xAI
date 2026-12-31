@@ -1,6 +1,7 @@
 """An upload is judged before a model sees it, and a failure does not hand the decoder's error text to the caller."""
 
 import io
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image
@@ -174,3 +175,21 @@ def test_a_failed_explanation_reports_it_without_the_error_text(tmp_path, monkey
     assert body["explainability_error"] == "the explanation could not be produced"
     assert "state dict" not in response.get_data(as_text=True)
     assert "/srv/models" not in response.get_data(as_text=True)
+
+
+def test_a_scan_that_carries_its_rotation_in_exif_is_turned_upright():
+    """A photograph of a film or a printed scan carries its rotation in EXIF, and the decoder returns it on its side.
+
+    The model was trained on upright images, so a sideways one is a different picture to it than the one the person
+    sent. The rotation is applied where the file is decoded, which is the one place every scan passes through.
+    """
+    buffer = io.BytesIO()
+    image = Image.new("RGB", (40, 20), color=128)
+    exif = Image.Exif()
+    exif[274] = 6  # orientation: rotate 90 degrees clockwise
+    image.save(buffer, format="JPEG", exif=exif)
+    buffer.seek(0)
+
+    opened = app_module._open_scan(SimpleNamespace(stream=buffer))
+
+    assert opened.size == (20, 40)
