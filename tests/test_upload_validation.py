@@ -193,3 +193,43 @@ def test_a_scan_that_carries_its_rotation_in_exif_is_turned_upright():
     opened = app_module._open_scan(SimpleNamespace(stream=buffer))
 
     assert opened.size == (20, 40)
+
+
+def test_an_analysis_says_when_the_server_cannot_explain(tmp_path, monkeypatch):
+    """A caller that asked for explainability and received neither an explanation nor a reason cannot tell a server
+    without that support from a request that never asked for it, and the panel it draws is simply empty.
+
+    The flag is decided once, when the app is built, so this test builds its own client instead of using the shared one.
+    """
+    monkeypatch.setattr(app_module, "SETTINGS", AppSettings(models_dir=str(tmp_path / "models")))
+    monkeypatch.setattr(TumorClassifier, "is_ready", property(lambda self: True))
+    monkeypatch.setattr(
+        TumorClassifier,
+        "predict",
+        lambda self, image, use_tta=True: {
+            "predicted_class": "notumor",
+            "confidence": 99.0,
+            "probabilities": {"notumor": 99.0},
+            "metadata": {},
+        },
+    )
+    monkeypatch.setattr(TumorClassifier, "generate_gradcam", lambda self, image: None)
+    real_find_spec = app_module.importlib.util.find_spec
+    monkeypatch.setattr(
+        app_module.importlib.util,
+        "find_spec",
+        lambda name, *args, **kwargs: None
+        if name == "server.explainability"
+        else real_find_spec(name, *args, **kwargs),
+    )
+    app = app_module.create_app()
+    app.config.update(TESTING=True)
+
+    response = app.test_client().post(
+        "/api/analyze", data={"file": (_png(), "scan.png")}, content_type="multipart/form-data"
+    )
+    body = response.get_json()
+
+    assert body["success"] is True
+    assert "explainability" not in body
+    assert "explainability_error" in body
