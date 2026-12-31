@@ -400,6 +400,11 @@ def create_app() -> Flask:
                 "detail": "attach the scan as the multipart field named file",
             }), 400
         file = request.files["file"]
+        if file.filename == "":
+            return jsonify({
+                "success": False, "error": "file_empty",
+                "detail": "the uploaded file has no name, so there is nothing to read",
+            }), 400
 
         if not classifier.is_ready:
             return models_unavailable()
